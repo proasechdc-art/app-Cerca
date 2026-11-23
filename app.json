@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Cerquita",
+    "name": "Cerquita Domicilios",
     "slug": "cerquita",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -30,7 +30,8 @@
           "locationWhenInUsePermission": "Cerquita usa tu ubicación para entregar y seguir pedidos."
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "./plugins/optional-portrait.js"
     ],
     "extra": {
       "eas": {
