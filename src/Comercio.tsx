@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity as T, ScrollView, Alert } from 'react-native';
+import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking } from 'react-native';
 import { supabase as sb } from './supabase';
-import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil } from './ui';
+import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2 } from './ui';
+import { imprimirRecibo } from './recibo';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -14,6 +15,8 @@ export function Comercio({ me, email }: any) {
   const [n, setN] = useState(''); const [a, setA] = useState(''); const [cat, setCat] = useState('restaurantes');
   const [pn, setPn] = useState(''); const [pp, setPp] = useState('');
   const [pimg, setPimg] = useState<string | null>(null);
+  const { flags, mark, hideMany } = useFlags(me.id);
+  const [vista, setVista] = useState('activos');
   useEffect(() => { sb.from('stores').select('*').eq('owner_id', me.id).maybeSingle().then(({ data }) => setStore(data || null)); }, []);
   const loadProds = useCallback(async () => {
     if (!store) return;
@@ -127,24 +130,58 @@ export function Comercio({ me, email }: any) {
       </View>
     </ScrollView>
   );
-  else if (tab === 'pedidos') body = (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
-      <Text style={s.h}>Pedidos</Text>
-      {!mine.length && <Text>Aún no te han hecho pedidos.</Text>}
-      {mine.map((o) => (
-        <View key={o.id} style={s.card}>
-          <View style={s.row}><Text style={s.b}>{shortId(o.id)} · {money(o.subtotal ?? o.total)}</Text><Text style={{ color: '#888', fontSize: 11 }}>{ago(o.created_at)}</Text></View>
-          <Text>{itemsTxt(o.items)}</Text>
-          <Text style={{ color: '#666', marginVertical: 4 }}>Entregar en: {o.address}</Text>
-          <Text style={{ color: G, fontWeight: '700' }}>Recibes {money(o.merchant_amount ?? o.total)} (comisión {o.commission_pct ?? 0}%: {money(o.commission_amount ?? 0)})</Text>
-          <View style={{ marginTop: 6 }}><Chip st={o.status} /></View>
-          <View style={{ marginTop: 6 }}><Acciones o={o} /></View>
-        </View>))}
-    </ScrollView>
-  );
+  else if (tab === 'pedidos') {
+    const FIN = ['delivered', 'cancelled'];
+    const fl = (o: any) => flags[o.id] || {};
+    const activos = mine.filter((o) => !FIN.includes(o.status));
+    const hist = mine.filter((o) => FIN.includes(o.status) && !fl(o).hidden && !fl(o).saved);
+    const guard = mine.filter((o) => FIN.includes(o.status) && fl(o).saved && !fl(o).hidden);
+    const lista = vista === 'activos' ? activos : vista === 'historial' ? hist : guard;
+    body = (
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
+        <Text style={s.h}>Pedidos</Text>
+        <Segmento v={vista} set={setVista} items={[['activos', `Activos ${activos.length}`], ['historial', `Historial ${hist.length}`], ['guardados', `Guardados ${guard.length}`]]} />
+        {vista === 'historial' && hist.length > 0 && <Btn t="Ocultar todos" c="#D32F2F" on={() => hideMany(hist.map((o) => o.id))} />}
+        {!lista.length && <Text style={{ color: '#5B6B77' }}>{vista === 'activos' ? 'No tienes pedidos activos.' : vista === 'historial' ? 'No hay pedidos en el historial.' : 'No has guardado pedidos.'}</Text>}
+        {vista === 'activos' ? lista.map((o) => (
+          <View key={o.id} style={s.card}>
+            <View style={s.row}><Text style={s.b}>{shortId(o.id)} · {money(o.subtotal ?? o.total)}</Text><Crono desde={o.status_at || o.created_at} /></View>
+            <View style={{ marginBottom: 6 }}><Chip st={o.status} /></View>
+            <Text numberOfLines={2}>{itemsTxt(o.items)}</Text>
+            <Text numberOfLines={2} style={{ color: '#666', marginVertical: 4 }}>Entregar en: {o.address}</Text>
+            <Text style={{ color: G, fontWeight: '700' }}>Recibes {money(o.merchant_amount ?? o.total)} (comisión {o.commission_pct ?? 0}%: {money(o.commission_amount ?? 0)})</Text>
+            <View style={{ marginTop: 6 }}><Acciones o={o} /></View>
+            <View style={{ marginTop: 6 }}><Btn t="Imprimir recibo" c="#5B6B77" on={() => imprimirRecibo(o, store)} /></View>
+          </View>
+        )) : lista.map((o) => (
+          <TarjetaHist key={o.id} o={o} titulo={`${money(o.subtotal ?? o.total)} · ${itemsTxt(o.items)}`} detalle={`${ago(o.status_at || o.created_at)}${o.code_confirmed ? ' · Entrega confirmada con código' : ''} · ${o.address}`}
+            saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} onPrint={() => imprimirRecibo(o, store)} />
+        ))}
+        {vista !== 'activos' && <Text style={{ color: '#5B6B77', fontSize: 12, marginTop: 6 }}>Nada se borra: los pedidos quedan guardados en el sistema. Ocultar solo los quita de esta lista.</Text>}
+      </ScrollView>
+    );
+  }
   else if (tab === 'productos') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
       <Text style={s.h}>Productos</Text>
+      {store && (
+        <View style={[s.card, { marginBottom: 10 }]}>
+          <Text style={{ fontWeight: '800', fontSize: 15 }}>Cargar productos desde Excel</Text>
+          <Text numberOfLines={3} style={{ color: '#5B6B77', marginVertical: 4 }}>Descarga la plantilla, llénala con todos tus productos y súbela. Es más fácil desde un computador.</Text>
+          <Btn t="Abrir cargador de Excel" on={() => Linking.openURL('https://proasechdc-art.github.io/cerquita-web/cargar-productos.html')} />
+        </View>
+      )}
+      {store && (
+        <View style={[s.card, { marginBottom: 14 }]}>
+          <Text style={{ fontWeight: '800', fontSize: 15 }}>Tu menú digital</Text>
+          <Text numberOfLines={3} style={{ color: '#5B6B77', marginVertical: 4 }}>Comparte el enlace o imprime el cartel con QR para que tus clientes vean tu menú.</Text>
+          <View style={{ flexDirection: 'row', marginHorizontal: -4, marginTop: 6 }}>
+            <Btn2 t="Compartir" on={() => Share.share({ message: `Mira el menú de ${store.name}: https://proasechdc-art.github.io/cerquita-web/menu.html?t=${store.id}` })} />
+            <Btn2 t="Ver menú" c="#E3EAEE" tc="#14212B" on={() => Linking.openURL(`https://proasechdc-art.github.io/cerquita-web/menu.html?t=${store.id}`)} />
+            <Btn2 t="Cartel QR" c="#E3EAEE" tc="#14212B" on={() => Linking.openURL(`https://proasechdc-art.github.io/cerquita-web/menu.html?t=${store.id}&qr=1`)} />
+          </View>
+        </View>
+      )}
       <Inp placeholder="Nombre del producto" value={pn} onChangeText={setPn} />
       <Inp placeholder="Precio (ej. 12000)" keyboardType="number-pad" value={pp} onChangeText={setPp} />
       <View style={[s.rowc, { marginBottom: 8 }]}>

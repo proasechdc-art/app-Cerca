@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linking, Image } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linking, Image, Share } from 'react-native';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { supabase as sb } from './supabase';
@@ -156,20 +156,30 @@ export function Cliente({ me, email }: any) {
           <Text style={{ color: G, fontWeight: '700', fontSize: 12 }}>Abierto  <Text style={{ color: '#666', fontWeight: '600' }}>{info(stats[store.id])}</Text></Text>
         </View>
         <T onPress={() => toggleFav(store)}><Ico n={favs.includes(store.id) ? 'heart' : 'heart-outline'} c={favs.includes(store.id) ? '#E8467C' : '#9AA7AF'} z={28} /></T>
+        <T onPress={() => Share.share({ message: `Mira el menú de ${store.name}: https://proasechdc-art.github.io/cerquita-web/menu.html?t=${store.id}` })} style={{ marginLeft: 12 }}><Ico n="share-variant-outline" c="#9AA7AF" z={26} /></T>
       </View>
       <Text style={s.h}>Productos</Text>
-      {prods.map((p) => (
-        <View key={p.id} style={[s.card, s.row]}>
-          {!!p.image_url && <Foto uri={p.image_url} w={56} r={10} />}<View style={{ flex: 1, marginLeft: p.image_url ? 10 : 0 }}><Text style={s.b}>{p.name}</Text><Text style={{ color: G, fontWeight: '800' }}>{money(p.price)}</Text></View>
-          {cart[p.id] > 0 ? (
-            <View style={s.rowc}>
-              <T onPress={() => setQty(p.id, -1)} style={s.qbtn}><Ico n="minus" c="#fff" z={20} /></T>
-              <Text style={{ marginHorizontal: 10, fontWeight: '800', fontSize: 16 }}>{cart[p.id]}</Text>
-              <T onPress={() => setQty(p.id, 1)} style={s.qbtn}><Ico n="plus" c="#fff" z={20} /></T>
-            </View>
-          ) : (
-            <T onPress={() => setQty(p.id, 1)} style={s.qbtn}><Ico n="plus" c="#fff" z={20} /></T>
-          )}
+      {Object.entries(prods.reduce((a: any, p: any) => { const k = p.category || 'Sin categoría'; (a[k] = a[k] || []).push(p); return a; }, {})).map(([cat, list]: any, gi: number, todos: any[]) => (
+        <View key={cat}>
+          {(todos.length > 1 || cat !== 'Sin categoría') && <Text style={{ fontWeight: '800', color: N, marginTop: 8, marginBottom: 6, fontSize: 15 }}>{cat}</Text>}
+          {list.map((p: any) => (
+            <View key={p.id} style={[s.card, s.row, p.available === false && { opacity: 0.55 }]}>
+              {!!p.image_url && <Foto uri={p.image_url} w={56} r={10} />}
+              <View style={{ flex: 1, marginLeft: p.image_url ? 10 : 0, marginRight: 8 }}>
+                <Text numberOfLines={2} style={s.b}>{p.name}</Text>
+                {!!p.description && <Text numberOfLines={2} style={{ color: '#5B6B77', fontSize: 13 }}>{p.description}</Text>}
+                <Text style={{ color: G, fontWeight: '800' }}>{money(p.price)}</Text>
+              </View>
+              {p.available === false ? <Text style={{ color: '#B3261E', fontWeight: '800' }}>Agotado</Text> : cart[p.id] > 0 ? (
+                <View style={s.rowc}>
+                  <T onPress={() => setQty(p.id, -1)} style={s.qbtn}><Ico n="minus" c="#fff" z={20} /></T>
+                  <Text style={{ marginHorizontal: 10, fontWeight: '800', fontSize: 16 }}>{cart[p.id]}</Text>
+                  <T onPress={() => setQty(p.id, 1)} style={s.qbtn}><Ico n="plus" c="#fff" z={20} /></T>
+                </View>
+              ) : (
+                <T onPress={() => setQty(p.id, 1)} style={s.qbtn}><Ico n="plus" c="#fff" z={20} /></T>
+              )}
+            </View>))}
         </View>))}
       {!prods.length && <Text>Este comercio aún no tiene productos.</Text>}
       <View style={[s.card, { backgroundColor: '#E8F7EE', marginTop: 6 }]}>
@@ -309,11 +319,12 @@ export function Cliente({ me, email }: any) {
       {!mine.length && <Text>Todavía no has hecho pedidos.</Text>}
       {mine.map((o) => (
         <View key={o.id} style={s.card}>
-          <View style={s.row}><Text style={s.b}>{o.stores?.name}</Text><Text style={{ color: G, fontWeight: '900' }}>{money(o.total)}</Text></View>
-          <Text style={{ color: '#555' }}>{itemsTxt(o.items)}</Text>
+          <View style={s.row}><Text numberOfLines={1} style={[s.b, { flex: 1, marginRight: 8 }]}>{o.stores?.name}</Text><Text style={{ color: G, fontWeight: '900' }}>{money(o.total)}</Text></View>
+          <Text numberOfLines={2} style={{ color: '#555' }}>{itemsTxt(o.items)}</Text>
           <Text style={{ color: '#888', fontSize: 11 }}>{shortId(o.id)} · {ago(o.created_at)}</Text>
           <Text style={{ color: '#666', fontSize: 12 }}>Subtotal {money(o.subtotal ?? o.total)} + Domicilio {money(o.delivery_fee || 0)} · {o.payment_method === 'cash' ? 'Efectivo' : 'Pago electrónico'}</Text>
           <Track st={o.status} />
+          {o.status === 'on_way' && <CodigoEntrega id={o.id} />}
           {o.status === 'awaiting_payment' && <><Text style={{ color: '#E65100', fontWeight: '700', marginBottom: 4 }}>Esperando la confirmación de tu pago</Text><Btn t="Pagar ahora" on={() => payOrder(o.id)} /></>}
           {o.status === 'cancelled' && <Text style={{ color: '#D32F2F', fontWeight: '700' }}>Pedido cancelado{o.cancel_reason ? `: ${o.cancel_reason}` : ''}</Text>}
           {o.status === 'cancelled' && o.payment_method === 'electronic' && <Text style={{ color: '#666', fontSize: 12 }}>Si ya habías pagado, tu dinero se reembolsa. Cerquita procesa el reembolso.</Text>}
@@ -339,4 +350,22 @@ export function Cliente({ me, email }: any) {
   ) : <Vacio i="heart-outline" t="Favoritos" d="Toca el corazón de un comercio para guardarlo aquí." />;
   else body = <Perfil me={me} email={email} />;
   return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={CT} tab={tab} go={go} /></View>;
+}
+// Código de 4 números que el cliente le da al repartidor para confirmar la entrega
+function CodigoEntrega({ id }: { id: string }) {
+  const [cod, setCod] = useState<string | null>(null);
+  useEffect(() => { sb.rpc('my_delivery_code', { p_order: id }).then(({ data }: any) => setCod(data || null)); }, [id]);
+  if (!cod) return null;
+  return (
+    <View style={{ backgroundColor: N, borderRadius: 14, padding: 14, marginTop: 8 }}>
+      <Text style={{ color: '#fff', opacity: 0.85, marginBottom: 8 }}>Tu código de entrega</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
+        {cod.split('').map((d, i) => (
+          <View key={i} style={{ width: 52, height: 62, borderRadius: 12, backgroundColor: '#fff', borderWidth: 2, borderColor: G, alignItems: 'center', justifyContent: 'center', marginHorizontal: 5 }}>
+            <Text style={{ fontSize: 30, fontWeight: '800', color: N }}>{d}</Text>
+          </View>))}
+      </View>
+      <Text style={{ color: '#fff', fontSize: 13, marginTop: 10, lineHeight: 18 }}>Dáselo al repartidor solo cuando tengas tu pedido en las manos. No lo compartas por mensaje.</Text>
+    </View>
+  );
 }

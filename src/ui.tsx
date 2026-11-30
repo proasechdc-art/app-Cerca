@@ -320,3 +320,61 @@ export const s = StyleSheet.create({
   big: { fontSize: 22, fontWeight: '900', color: N }, small: { color: '#666', fontSize: 12 },
   qbtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: G, alignItems: 'center', justifyContent: 'center' },
 });
+// ===== Guardar / ocultar pedidos (se guarda en la base de datos; NUNCA se borra un pedido) =====
+export function useFlags(uid: string) {
+  const [flags, setF] = useState<any>({});
+  const load = useCallback(async () => {
+    if (!uid) return;
+    const { data } = await sb.from('order_flags').select('order_id,saved,hidden').eq('user_id', uid);
+    const m: any = {};
+    (data || []).forEach((r: any) => { m[r.order_id] = r; });
+    setF(m);
+  }, [uid]);
+  useEffect(() => { load(); }, [load]);
+  const mark = async (id: string, saved: boolean, hidden: boolean) => {
+    setF((f: any) => ({ ...f, [id]: { order_id: id, saved, hidden } }));
+    const { error } = await sb.rpc('set_order_flag', { p_order: id, p_saved: saved, p_hidden: hidden });
+    if (error) { say(error); load(); }
+  };
+  const hideMany = async (ids: string[]) => {
+    setF((f: any) => { const n = { ...f }; ids.forEach((i) => { n[i] = { order_id: i, saved: false, hidden: true }; }); return n; });
+    const { error } = await sb.rpc('hide_orders', { p_orders: ids });
+    if (error) { say(error); load(); }
+  };
+  return { flags, mark, hideMany };
+}
+
+// Cronómetro: minutos que lleva el pedido en su estado actual (verde < 5, naranja < 10, rojo después)
+export function Crono({ desde }: any) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t); }, []);
+  const m = Math.max(0, Math.floor((Date.now() - new Date(desde).getTime()) / 60000));
+  const c = m < 5 ? ['#E3F6EA', '#12803A'] : m < 10 ? ['#FFF1E3', '#B14A0E'] : ['#FDE2E2', '#B3261E'];
+  return <View style={{ backgroundColor: c[0], paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}><Text style={{ color: c[1], fontWeight: '800', fontSize: 12 }}>{m} min</Text></View>;
+}
+
+// Pestañas en forma de píldoras
+export const Segmento = ({ items, v, set }: any) => (
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
+    {items.map(([k, t]: any) => (
+      <T key={k} onPress={() => set(k)} style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, backgroundColor: v === k ? G : '#E3EAEE', marginRight: 8, marginBottom: 6 }}>
+        <Text style={{ color: v === k ? '#fff' : '#3B4C58', fontWeight: '700' }}>{t}</Text>
+      </T>))}
+  </View>
+);
+
+// Tarjeta del historial: orden fijo (número y estado, título, detalle, botones)
+export function TarjetaHist({ o, titulo, detalle, saved, onSave, onHide, onPrint }: any) {
+  return (
+    <View style={s.card}>
+      <View style={s.row}><Text style={s.b}>{shortId(o.id)}</Text><Chip st={o.status} /></View>
+      <Text numberOfLines={2} style={{ fontWeight: '700', marginBottom: 2 }}>{titulo}</Text>
+      <Text numberOfLines={2} style={{ color: '#5B6B77' }}>{detalle}</Text>
+      <View style={{ flexDirection: 'row', marginTop: 10, marginHorizontal: -4 }}>
+        <Btn2 t={saved ? 'Quitar de guardados' : 'Guardar'} c="#E3EAEE" tc="#14212B" on={onSave} />
+        {onPrint && <Btn2 t="Imprimir" c="#E3EAEE" tc="#14212B" on={onPrint} />}
+        <Btn2 t="Ocultar" c="#FDE2E2" tc="#D32F2F" on={onHide} />
+      </View>
+    </View>
+  );
+}

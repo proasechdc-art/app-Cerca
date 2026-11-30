@@ -8,6 +8,7 @@ import { Cliente } from './src/Cliente';
 import { Comercio } from './src/Comercio';
 import { RepartidorConPermiso as Repartidor } from './src/DocumentosRepartidor';
 import { Admin } from './src/Admin';
+import { registrarPush } from './src/notificaciones';
 
 function Auth() {
   const [signup, setSignup] = useState(false);
@@ -109,6 +110,7 @@ function Root() {
     })();
     return () => { alive = false; };
   }, [session]);
+  useEffect(() => { if (session?.user?.id) registrarPush(); }, [session?.user?.id]);
   if (!ready) return <View style={[s.center, { backgroundColor: N }]}><Logo light k={1.5} /></View>;
   if (!session) return <Auth />;
   if (!me) return (

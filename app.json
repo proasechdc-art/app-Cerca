@@ -21,7 +21,8 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B2A3D"
-      }
+      },
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       [
@@ -31,7 +32,14 @@
         }
       ],
       "expo-status-bar",
-      "./plugins/optional-portrait.js"
+      "./plugins/optional-portrait.js",
+      [
+        "expo-notifications",
+        {
+          "color": "#1DB954",
+          "defaultChannel": "pedidos"
+        }
+      ]
     ],
     "extra": {
       "eas": {

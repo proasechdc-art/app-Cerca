@@ -1,13 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Switch, ScrollView, Alert, Image, Linking } from 'react-native';
+import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
-import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil } from './ui';
+import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist } from './ui';
 
 export function Repartidor({ me, email }: any) {
   const [orders, reload] = useOrders();
   const [tab, setTab] = useState('pedidos');
+  const { flags, mark, hideMany } = useFlags(me.id);
+  const [vista, setVista] = useState('ofertas');
+  const [pedirCodigo, setPedirCodigo] = useState(false);
+  const [codigo, setCodigo] = useState('');
+  const [cmsg, setCmsg] = useState('');
   const [online, setOnline] = useState(false);
   const [pos, setPos] = useState<any>(null);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -76,6 +81,16 @@ export function Repartidor({ me, email }: any) {
   }
   const abrirMapa = (lat: number, lng: number) => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`);
   async function done(id: string) { const { error } = await sb.from('orders').update({ status: 'delivered' }).eq('id', id); if (error) say(error); reload(); loadFin(); }
+  // Confirma la entrega con el código de 4 números que le da el cliente
+  async function confirmarEntrega(cod: string) {
+    if (!active) return;
+    setCmsg('');
+    const { data, error } = await sb.rpc('confirm_delivery', { p_order: active.id, p_code: cod.trim() });
+    if (error) { say(error); return; }
+    if (data === 'ok') { setPedirCodigo(false); setCodigo(''); reload(); loadFin(); return; }
+    if (data === 'bloqueado') { setCmsg('Demasiados intentos. Comunícate con el administrador de Cerquita.'); return; }
+    setCmsg(`Código incorrecto. Te quedan ${String(data).split(':')[1]} intentos.`);
+  }
   const pend = bal?.courier_earnings_pending || 0, cash = bal?.cash_pending || 0, neto = pend - cash;
   // REGLA: un pedido en efectivo solo se ofrece al repartidor cuyo saldo disponible
   // (ganancias que Cerquita aún no le ha liquidado, menos el efectivo que ya tiene por entregar)
@@ -136,6 +151,25 @@ export function Repartidor({ me, email }: any) {
         <View style={{ alignItems: 'center' }}><Text style={s.big}>{money(gananciasHoy)}</Text><Text style={s.small}>Ganancias hoy</Text></View>
         <View style={{ alignItems: 'center' }}><Text style={s.big}>{rating === '—' ? '—' : `★ ${rating}`}</Text><Text style={s.small}>Calificación</Text></View>
       </View>
+      <Segmento v={vista} set={setVista} items={[['ofertas', 'Pedidos'], ['historial', 'Historial'], ['guardados', 'Guardados']]} />
+      {vista !== 'ofertas' && (() => {
+        const FIN = ['delivered', 'cancelled'];
+        const fl = (o: any) => flags[o.id] || {};
+        const mias = orders.filter((o) => o.courier_id === me.id && FIN.includes(o.status));
+        const hist = mias.filter((o) => !fl(o).hidden && !fl(o).saved);
+        const guard = mias.filter((o) => fl(o).saved && !fl(o).hidden);
+        const lista = vista === 'historial' ? hist : guard;
+        return (<>
+          {vista === 'historial' && hist.length > 0 && <Btn t="Ocultar todos" c="#D32F2F" on={() => hideMany(hist.map((o) => o.id))} />}
+          {!lista.length && <Text style={{ color: '#5B6B77' }}>{vista === 'historial' ? 'No hay pedidos en el historial.' : 'No has guardado pedidos.'}</Text>}
+          {lista.map((o) => (
+            <TarjetaHist key={o.id} o={o} titulo={o.stores?.name || 'Pedido'} detalle={`${ago(o.delivered_at || o.status_at || o.created_at)} · ${o.status === 'delivered' ? 'Ganaste ' + money(o.courier_earnings || 0) : 'Cancelado'}`}
+              saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} />
+          ))}
+          <Text style={{ color: '#5B6B77', fontSize: 12, marginTop: 6 }}>Nada se borra: los pedidos quedan guardados en el sistema. Ocultar solo los quita de esta lista.</Text>
+        </>);
+      })()}
+      {vista === 'ofertas' && (<>
       {cash > 0 && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginBottom: 10 }}><Text style={{ color: '#E65100', fontWeight: '800' }}>Efectivo pendiente por entregar: {money(cash)}</Text></View>}
       {!online && <Text style={{ marginVertical: 12, textAlign: 'center' }}>Estás desconectado. Activa "En línea" arriba para recibir pedidos.</Text>}
       {online && !pos && <Text style={{ marginVertical: 8 }}>Buscando tu ubicación…</Text>}
@@ -149,7 +183,20 @@ export function Repartidor({ me, email }: any) {
           {active.dest_lat != null && <Btn t="Ir al cliente (Google Maps)" c="#1E6BFF" on={() => abrirMapa(active.dest_lat, active.dest_lng)} />}
           {!!active.dest_photo_path && <Btn t="Ver foto del lugar" c="#6C4BD6" on={() => verFoto(active.dest_photo_path)} />}
           {!!fotoLugar && <View><Image source={{ uri: fotoLugar }} style={{ width: '100%', height: 220, borderRadius: 12, marginTop: 8 }} /><Btn t="Cerrar foto" c="#7A8A94" on={() => setFotoLugar(null)} /></View>}
-          <Btn t="Marcar como entregado" on={() => done(active.id)} />
+          <Btn t="Marcar como entregado" on={() => { setCodigo(''); setCmsg(''); setPedirCodigo(true); }} />
+          <Modal visible={pedirCodigo} transparent animationType="fade" onRequestClose={() => setPedirCodigo(false)}>
+            <View style={{ flex: 1, backgroundColor: '#000A', justifyContent: 'center', padding: 24 }}>
+              <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 18 }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', marginBottom: 6 }}>Código de entrega</Text>
+                <Text style={{ color: '#5B6B77', marginBottom: 10 }}>Pídele al cliente su código de 4 números.</Text>
+                <TextInput value={codigo} onChangeText={(v) => setCodigo(v.replace(/\D/g, '').slice(0, 4))} keyboardType="number-pad" maxLength={4} placeholder="0000" style={{ borderWidth: 2, borderColor: G, borderRadius: 12, padding: 12, fontSize: 28, letterSpacing: 10, textAlign: 'center' }} />
+                {!!cmsg && <Text style={{ color: '#B3261E', fontWeight: '700', marginTop: 8, textAlign: 'center' }}>{cmsg}</Text>}
+                <View style={{ marginTop: 10 }}><Btn t="Confirmar entrega" on={() => (codigo.length === 4 ? confirmarEntrega(codigo) : setCmsg('Escribe los 4 números del código.'))} /></View>
+                <Btn t="El cliente no tiene código" c="#5B6B77" on={() => confirmarEntrega('')} />
+                <Btn t="Cancelar" c="#7A8A94" on={() => setPedirCodigo(false)} />
+              </View>
+            </View>
+          </Modal>
         </View>)}
       {online && !active && <>
         <Text style={s.h}>Ofertas de pedidos</Text>
@@ -159,8 +206,8 @@ export function Repartidor({ me, email }: any) {
               <View style={s.rowc}><View style={[s.avatarS, { backgroundColor: O }]}><Ico n="silverware-fork-knife" c="#fff" z={20} /></View><Text style={[s.b, { marginLeft: 10, marginBottom: 0 }]}>Pedido {shortId(o.id)}</Text></View>
               <View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(o.courier_earnings || 0)}</Text><Text style={s.small}>Ganas</Text></View>
             </View>
-            <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.address}</Text></View>
-            <View style={[s.rowc, { marginTop: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>{o.address}</Text></View>
+            <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.address}</Text></View>
+            <View style={[s.rowc, { marginTop: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.address}</Text></View>
             <Text style={{ color: '#666', marginTop: 4 }}>{o.payment_method === 'cash' ? `Cobrar al cliente: ${money(o.total)} en efectivo` : 'Pago electrónico: no cobras al cliente'}{pos && o.stores?.lat != null ? ` · ${km(pos, { latitude: o.stores.lat, longitude: o.stores.lng }).toFixed(1)} km al comercio` : ''}</Text>
             <View style={{ flexDirection: 'row', marginTop: 10, marginHorizontal: -4 }}>
               <Btn2 t="Rechazar" c="#FDE2E2" tc="#D32F2F" on={() => setHidden([...hidden, o.id])} />
@@ -170,6 +217,7 @@ export function Repartidor({ me, email }: any) {
         {bloqueados > 0 && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginBottom: 10 }}><Text style={{ color: '#E65100', fontWeight: '700' }}>{bloqueados === 1 ? 'Hay 1 pedido en efectivo que no puedes tomar' : `Hay ${bloqueados} pedidos en efectivo que no puedes tomar`}: tu saldo disponible ({money(Math.max(neto, 0))}) es menor al valor del pedido.</Text></View>}
         {!avail.length && <Text>Todavía no hay pedidos listos. Aparecen aquí cuando el comercio los marca como "Listo para recoger".</Text>}
       </>}
+      </>)}
     </ScrollView>
   );
   return (
