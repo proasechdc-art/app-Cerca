@@ -31,6 +31,38 @@ export function Admin({ me, email }: any) {
   const [cFault, setCFault] = useState('merchant');
   const [cNote, setCNote] = useState('');
   const [refs, setRefs] = useState<any[]>([]);
+  // Cupones de comercios (también se muestran en la app Cerquita Móvil)
+  const [cps, setCps] = useState<any[]>([]);
+  const [tiendas, setTiendas] = useState<any[]>([]);
+  const cp0 = { store: '', code: '', desc: '', type: 'percent', value: '', max: '', min: '', uses: '', per: '1', ends: '', payer: 'merchant', pas: true, con: true };
+  const [cp, setCp] = useState<any>(cp0);
+  const loadCupones = useCallback(async () => {
+    const [a, b] = await Promise.all([
+      sb.from('store_promotions').select('*, stores(name)').order('created_at', { ascending: false }),
+      sb.from('stores').select('id, name').is('deleted_at', null).order('name'),
+    ]);
+    setCps(a.data || []); setTiendas(b.data || []);
+  }, []);
+  async function crearCupon() {
+    const code = cp.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const value = parseInt(cp.value) || 0;
+    const num = (v: string) => (v.trim() === '' ? null : parseInt(v) || null);
+    if (!cp.store) return Alert.alert('Falta el comercio', 'Elige a qué comercio pertenece el cupón.');
+    if (code.length < 3) return Alert.alert('Falta el código', 'Escribe un código de mínimo 3 letras o números (ej: FM20).');
+    if (!cp.desc.trim()) return Alert.alert('Falta la descripción', 'Es lo que verán los clientes, pasajeros y conductores.');
+    if (value <= 0 || (cp.type === 'percent' && value > 100)) return Alert.alert('Valor inválido', cp.type === 'percent' ? 'El porcentaje debe estar entre 1 y 100.' : 'Escribe el valor del descuento en pesos.');
+    let ends: string | null = null;
+    if (cp.ends.trim()) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cp.ends.trim())) return Alert.alert('Fecha inválida', 'Escribe la fecha así: 2026-12-31');
+      ends = new Date(cp.ends.trim() + 'T23:59:59-05:00').toISOString();
+    }
+    const { error } = await sb.from('store_promotions').insert({ store_id: cp.store, code, description: cp.desc.trim(), discount_type: cp.type, value,
+      max_discount: num(cp.max), min_subtotal: num(cp.min) || 0, max_uses: num(cp.uses), max_uses_per_user: num(cp.per) || 1,
+      paid_by: cp.payer, show_passengers: cp.pas, show_drivers: cp.con, ends_at: ends, created_by: me?.id || null });
+    if (error) return say(error.message?.includes('duplicate') ? 'Ese código ya existe. Usa otro.' : error);
+    Alert.alert('Cupón creado', `El código ${code} ya se puede usar.`);
+    setCp(cp0); loadCupones();
+  }
   const load = useCallback(async () => {
     const [a, b, c, d, e] = await Promise.all([
       sb.rpc('admin_summary'), sb.rpc('admin_pending'), sb.rpc('admin_settlements'),
@@ -45,7 +77,7 @@ export function Admin({ me, email }: any) {
       setTGra(String(e.data.cancel_grace_minutes)); setTAfter(!!e.data.client_cancel_after_accept);
     }
   }, []);
-  useEffect(() => { load(); sb.rpc('admin_claims').then(({ data }) => setClaims(data || [])); }, [tab]);
+  useEffect(() => { load(); sb.rpc('admin_claims').then(({ data }) => setClaims(data || [])); if (tab === 'cupones') loadCupones(); }, [tab]);
   const run = async (p: any, ok: string) => { const { error } = await p; if (error) say(error); else Alert.alert('Listo', ok); load(); };
   const sure = (t: string, f: () => void) => Alert.alert(t, '¿Confirmas?', [{ text: 'No' }, { text: 'Sí', onPress: f }]);
   const who = (x: any) => x.name?.trim() || x.email;
@@ -146,6 +178,47 @@ export function Admin({ me, email }: any) {
         </View>))}
     </ScrollView>
   );
+  else if (tab === 'cupones') {
+    const chip = (on: boolean, t: string, f: () => void) => <T key={t} onPress={f} style={[s.chip2, on && { backgroundColor: G, borderColor: G }]}><Text style={{ color: on ? '#fff' : N, fontWeight: '700' }}>{t}</Text></T>;
+    const set = (k: string) => (v: any) => setCp({ ...cp, [k]: v });
+    body = (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+      <Text style={s.h}>Nuevo cupón de comercio</Text>
+      <Text style={s.b}>Comercio</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{tiendas.map((t) => chip(cp.store === t.id, t.name, () => set('store')(t.id)))}</View>
+      <Text style={s.b}>Código (lo escriben al pagar)</Text>
+      <Inp placeholder="Ej: FM20" autoCapitalize="characters" value={cp.code} onChangeText={set('code')} />
+      <Text style={s.b}>Descripción</Text>
+      <Inp placeholder="Ej: 20% en Supermercado FM" value={cp.desc} onChangeText={set('desc')} />
+      <Text style={s.b}>Tipo de descuento</Text>
+      <View style={{ flexDirection: 'row' }}>{chip(cp.type === 'percent', 'Porcentaje %', () => set('type')('percent'))}{chip(cp.type === 'fixed', 'Valor fijo $', () => set('type')('fixed'))}</View>
+      <Inp placeholder={cp.type === 'percent' ? 'Porcentaje (ej: 20)' : 'Valor en pesos (ej: 5000)'} keyboardType="number-pad" value={cp.value} onChangeText={set('value')} />
+      {cp.type === 'percent' && <Inp placeholder="Descuento máximo en pesos (opcional)" keyboardType="number-pad" value={cp.max} onChangeText={set('max')} />}
+      <Inp placeholder="Compra mínima en pesos (opcional)" keyboardType="number-pad" value={cp.min} onChangeText={set('min')} />
+      <Inp placeholder="Usos totales (opcional, vacío = sin límite)" keyboardType="number-pad" value={cp.uses} onChangeText={set('uses')} />
+      <Inp placeholder="Usos por persona (normalmente 1)" keyboardType="number-pad" value={cp.per} onChangeText={set('per')} />
+      <Inp placeholder="Vence (opcional, ej: 2026-12-31)" value={cp.ends} onChangeText={set('ends')} />
+      <Text style={s.b}>¿Quién asume el descuento?</Text>
+      <View style={{ flexDirection: 'row' }}>{chip(cp.payer === 'merchant', 'El comercio', () => set('payer')('merchant'))}{chip(cp.payer === 'platform', 'Cerquita', () => set('payer')('platform'))}</View>
+      <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>{cp.payer === 'merchant' ? 'El comercio recibe menos por esa venta.' : 'El comercio recibe lo mismo; Cerquita deja de ganar ese valor.'}</Text>
+      <Text style={s.b}>Mostrar también en la app Cerquita Móvil a:</Text>
+      <View style={[s.row, { marginVertical: 4 }]}><Text style={{ flex: 1 }}>Pasajeros</Text><Switch value={cp.pas} onValueChange={set('pas')} trackColor={{ true: G }} /></View>
+      <View style={[s.row, { marginBottom: 8 }]}><Text style={{ flex: 1 }}>Conductores</Text><Switch value={cp.con} onValueChange={set('con')} trackColor={{ true: G }} /></View>
+      <Btn t="Crear cupón" on={() => sure('Crear cupón', crearCupon)} />
+      <Text style={[s.h, { marginTop: 20 }]}>Cupones</Text>
+      {!cps.length && <Text>Aún no hay cupones.</Text>}
+      {cps.map((x) => {
+        const vencido = x.ends_at && new Date(x.ends_at) < new Date();
+        return (
+        <View key={x.id} style={[s.card, !x.active && { opacity: 0.6 }]}>
+          <View style={s.row}><Text style={s.b}>{x.code} · {x.stores?.name}</Text><Text style={{ fontWeight: '800', color: vencido ? '#666' : x.active ? G : '#D32F2F' }}>{vencido ? 'VENCIDO' : x.active ? 'ACTIVO' : 'PAUSADO'}</Text></View>
+          <Text>{x.description}</Text>
+          <Text style={{ color: '#666', fontSize: 12 }}>{x.discount_type === 'percent' ? `${x.value}%` : money(x.value)}{x.max_discount ? ` (máx. ${money(x.max_discount)})` : ''}{x.min_subtotal ? ` · desde ${money(x.min_subtotal)}` : ''} · usos {x.uses}{x.max_uses ? `/${x.max_uses}` : ''} · asume {x.paid_by === 'platform' ? 'Cerquita' : 'el comercio'}{x.ends_at ? ` · vence ${new Date(x.ends_at).toLocaleDateString('es-CO')}` : ''}</Text>
+          <Text style={{ color: '#666', fontSize: 12 }}>En Cerquita Móvil: {[x.show_passengers && 'pasajeros', x.show_drivers && 'conductores'].filter(Boolean).join(' y ') || 'no se muestra'}</Text>
+          <Btn t={x.active ? 'Pausar cupón' : 'Activar cupón'} c={x.active ? O : G} on={async () => { const { error } = await sb.from('store_promotions').update({ active: !x.active }).eq('id', x.id); if (error) say(error); loadCupones(); }} />
+        </View>); })}
+    </ScrollView>
+  ); }
   else if (tab === 'auditoria') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
       <Text style={s.h}>Auditoría</Text>

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking } 
 import { supabase as sb } from './supabase';
 import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2 } from './ui';
 import { imprimirRecibo } from './recibo';
+import { BeneficiosViajes } from './beneficios';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -127,6 +128,7 @@ export function Comercio({ me, email }: any) {
             <View style={{ alignItems: 'flex-end' }}><Chip st={o.status} /><Text style={{ color: '#888', fontSize: 11, marginTop: 4 }}>{ago(o.created_at)}</Text></View>
           </View>))}
         <Btn t="+  Crear nuevo producto" on={() => setTab('productos')} />
+        <View style={{ marginTop: 12 }}><BeneficiosViajes /></View>
       </View>
     </ScrollView>
   );

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
+import { BeneficiosViajes } from './beneficios';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
 import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist } from './ui';
@@ -120,6 +121,7 @@ export function Repartidor({ me, email }: any) {
   );
   else if (tab === 'ganancias') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
+      <BeneficiosViajes />
       <Text style={s.h}>Ganancias</Text>
       <View style={s.card}>
         <View style={s.row}><Text>Ganancias acumuladas</Text><Text style={{ fontWeight: '900', color: G }}>{money(pend)}</Text></View>
