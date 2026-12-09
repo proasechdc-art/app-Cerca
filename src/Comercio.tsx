@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking } from 'react-native';
 import { supabase as sb } from './supabase';
-import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2 } from './ui';
+import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2, VetoModal, ConfigComercioModal } from './ui';
 import { imprimirRecibo } from './recibo';
-import { BeneficiosViajes } from './beneficios';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -18,6 +17,8 @@ export function Comercio({ me, email }: any) {
   const [pimg, setPimg] = useState<string | null>(null);
   const { flags, mark, hideMany } = useFlags(me.id);
   const [vista, setVista] = useState('activos');
+  const [vetoOrder, setVetoOrder] = useState<any>(null);
+  const [cfgOpen, setCfgOpen] = useState(false);
   useEffect(() => { sb.from('stores').select('*').eq('owner_id', me.id).maybeSingle().then(({ data }) => setStore(data || null)); }, []);
   const loadProds = useCallback(async () => {
     if (!store) return;
@@ -128,7 +129,6 @@ export function Comercio({ me, email }: any) {
             <View style={{ alignItems: 'flex-end' }}><Chip st={o.status} /><Text style={{ color: '#888', fontSize: 11, marginTop: 4 }}>{ago(o.created_at)}</Text></View>
           </View>))}
         <Btn t="+  Crear nuevo producto" on={() => setTab('productos')} />
-        <View style={{ marginTop: 12 }}><BeneficiosViajes /></View>
       </View>
     </ScrollView>
   );
@@ -142,6 +142,7 @@ export function Comercio({ me, email }: any) {
     body = (
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
         <Text style={s.h}>Pedidos</Text>
+        <VetoModal order={vetoOrder} onClose={() => setVetoOrder(null)} />
         <Segmento v={vista} set={setVista} items={[['activos', `Activos ${activos.length}`], ['historial', `Historial ${hist.length}`], ['guardados', `Guardados ${guard.length}`]]} />
         {vista === 'historial' && hist.length > 0 && <Btn t="Ocultar todos" c="#D32F2F" on={() => hideMany(hist.map((o) => o.id))} />}
         {!lista.length && <Text style={{ color: '#5B6B77' }}>{vista === 'activos' ? 'No tienes pedidos activos.' : vista === 'historial' ? 'No hay pedidos en el historial.' : 'No has guardado pedidos.'}</Text>}
@@ -154,10 +155,11 @@ export function Comercio({ me, email }: any) {
             <Text style={{ color: G, fontWeight: '700' }}>Recibes {money(o.merchant_amount ?? o.total)} (comisión {o.commission_pct ?? 0}%: {money(o.commission_amount ?? 0)})</Text>
             <View style={{ marginTop: 6 }}><Acciones o={o} /></View>
             <View style={{ marginTop: 6 }}><Btn t="Imprimir recibo" c="#5B6B77" on={() => imprimirRecibo(o, store)} /></View>
+            {!!o.barrio && <View style={{ marginTop: 6 }}><Btn t="Vetar barrio o zona" c="#B3261E" on={() => setVetoOrder(o)} /></View>}
           </View>
         )) : lista.map((o) => (
           <TarjetaHist key={o.id} o={o} titulo={`${money(o.subtotal ?? o.total)} · ${itemsTxt(o.items)}`} detalle={`${ago(o.status_at || o.created_at)}${o.code_confirmed ? ' · Entrega confirmada con código' : ''} · ${o.address}`}
-            saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} onPrint={() => imprimirRecibo(o, store)} />
+            saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} onPrint={() => imprimirRecibo(o, store)} onVeto={o.barrio ? () => setVetoOrder(o) : undefined} />
         ))}
         {vista !== 'activos' && <Text style={{ color: '#5B6B77', fontSize: 12, marginTop: 6 }}>Nada se borra: los pedidos quedan guardados en el sistema. Ocultar solo los quita de esta lista.</Text>}
       </ScrollView>
@@ -166,6 +168,14 @@ export function Comercio({ me, email }: any) {
   else if (tab === 'productos') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
       <Text style={s.h}>Productos</Text>
+      {store && (
+        <View style={[s.card, { marginBottom: 10 }]}>
+          <Text style={{ fontWeight: '800', fontSize: 15 }}>Zona y barrios sin domicilio</Text>
+          <Text numberOfLines={3} style={{ color: '#5B6B77', marginVertical: 4 }}>Elige la zona de tu tienda y los barrios donde no haces domicilios. Tus clientes lo verán en tu tienda.</Text>
+          <Btn t="Configurar entregas" c="#5B6B77" on={() => setCfgOpen(true)} />
+          <ConfigComercioModal visible={cfgOpen} store={store} onClose={() => setCfgOpen(false)} onSaved={(d: any) => { Object.assign(store, d); }} />
+        </View>
+      )}
       {store && (
         <View style={[s.card, { marginBottom: 10 }]}>
           <Text style={{ fontWeight: '800', fontSize: 15 }}>Cargar productos desde Excel</Text>

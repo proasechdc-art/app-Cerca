@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity as T, ScrollView, StyleSheet, Alert, Platform, Image, Linking, StatusBar as RNStatusBar } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity as T, ScrollView, StyleSheet, Alert, Modal, Platform, Image, Linking, StatusBar as RNStatusBar } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -50,7 +50,7 @@ export const CT = [{ k: 'inicio', t: 'Inicio', i: 'home' }, { k: 'pedidos', t: '
 export const MT = [{ k: 'inicio', t: 'Inicio', i: 'home' }, { k: 'pedidos', t: 'Pedidos', i: 'shopping-outline' }, { k: 'productos', t: 'Productos', i: 'storefront-outline' }, { k: 'stats', t: 'Estadísticas', i: 'chart-bar' }, { k: 'perfil', t: 'Perfil', i: 'account-outline' }];
 export const RT = [{ k: 'pedidos', t: 'Pedidos', i: 'shopping-outline' }, { k: 'mapa', t: 'Mapa', i: 'map-outline' }, { k: 'ganancias', t: 'Ganancias', i: 'cash' }, { k: 'perfil', t: 'Perfil', i: 'account-outline' }];
 
-export const AT = [{ k: 'resumen', t: 'Resumen', i: 'view-dashboard-outline' }, { k: 'liquidar', t: 'Liquidar', i: 'cash-multiple' }, { k: 'liquidaciones', t: 'Historial', i: 'file-document-outline' }, { k: 'auditoria', t: 'Auditoría', i: 'shield-check-outline' }, { k: 'reclamos', t: 'Reclamos', i: 'alert-circle-outline' }, { k: 'cupones', t: 'Cupones', i: 'ticket-percent-outline' }, { k: 'ajustes', t: 'Ajustes', i: 'cog-outline' }];
+export const AT = [{ k: 'resumen', t: 'Resumen', i: 'view-dashboard-outline' }, { k: 'liquidar', t: 'Liquidar', i: 'cash-multiple' }, { k: 'liquidaciones', t: 'Historial', i: 'file-document-outline' }, { k: 'auditoria', t: 'Auditoría', i: 'shield-check-outline' }, { k: 'reclamos', t: 'Reclamos', i: 'alert-circle-outline' }, { k: 'ajustes', t: 'Ajustes', i: 'cog-outline' }];
 export const URL_WEB = 'https://proasechdc-art.github.io/cerquita-web/';
 export const TERMS_VERSION = '2026-10';
 export const abrirWeb = (p: string) => Linking.openURL(URL_WEB + p);
@@ -88,7 +88,7 @@ export async function getPos() {
 export function useOrders(): [any[], () => Promise<void>] {
   const [rows, set] = useState<any[]>([]);
   const load = useCallback(async () => {
-    const { data } = await sb.from('orders').select('*, stores(name,address,lat,lng)').order('created_at', { ascending: false });
+    const { data } = await sb.from('orders').select('*, stores(name,address,lat,lng,zone_id)').order('created_at', { ascending: false });
     set(data || []);
   }, []);
   useEffect(() => {
@@ -364,7 +364,7 @@ export const Segmento = ({ items, v, set }: any) => (
 );
 
 // Tarjeta del historial: orden fijo (número y estado, título, detalle, botones)
-export function TarjetaHist({ o, titulo, detalle, saved, onSave, onHide, onPrint }: any) {
+export function TarjetaHist({ o, titulo, detalle, saved, onSave, onHide, onPrint, onVeto }: any) {
   return (
     <View style={s.card}>
       <View style={s.row}><Text style={s.b}>{shortId(o.id)}</Text><Chip st={o.status} /></View>
@@ -375,6 +375,181 @@ export function TarjetaHist({ o, titulo, detalle, saved, onSave, onHide, onPrint
         {onPrint && <Btn2 t="Imprimir" c="#E3EAEE" tc="#14212B" on={onPrint} />}
         <Btn2 t="Ocultar" c="#FDE2E2" tc="#D32F2F" on={onHide} />
       </View>
+      {onVeto && <View style={{ flexDirection: 'row', marginTop: 4, marginHorizontal: -4 }}><Btn2 t="Vetar barrio o zona" c="#FDE2E2" tc="#B3261E" on={onVeto} /></View>}
     </View>
+  );
+}
+
+// ===== Zonas, barrios y vetos =====
+const sinTilde = (v: string) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Lista de barrios con buscador
+export function BarrioPicker({ visible, onClose, onPick, titulo }: any) {
+  const [lista, setLista] = useState<any[]>([]);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    if (!visible || lista.length) return;
+    sb.from('barrios').select('name,zones(name)').eq('active', true).order('name').then(({ data }: any) => setLista(data || []));
+  }, [visible]);
+  const f = lista.filter((b) => sinTilde(b.name).includes(sinTilde(q)));
+  return (
+    <Modal visible={!!visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#F3F6F8', paddingTop: 40 }}>
+        <View style={[s.row, { paddingHorizontal: 16 }]}>
+          <Text style={s.h}>{titulo || 'Elige tu barrio'}</Text>
+          <T onPress={onClose}><Text style={{ color: '#5B6B77', fontWeight: '700' }}>Cerrar</Text></T>
+        </View>
+        <TextInput value={q} onChangeText={setQ} placeholder="Busca tu barrio…" style={{ margin: 16, padding: 12, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#CBD6DC', fontSize: 16 }} />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+          {f.map((b) => (
+            <T key={b.name} onPress={() => onPick(b.name)} style={[s.card, { paddingVertical: 12 }]}>
+              <Text style={{ fontWeight: '700' }}>{b.name}</Text>
+              <Text style={{ color: '#5B6B77', fontSize: 12 }}>{b.zones?.name}</Text>
+            </T>))}
+          {!f.length && <Text style={{ color: '#5B6B77' }}>No encontramos ese barrio. Escríbenos y lo agregamos.</Text>}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+// Vetar el barrio o la zona de un pedido (comercio y repartidor). El veto solo vale para quien lo pone.
+export function VetoModal({ order, onClose }: any) {
+  const [tipo, setTipo] = useState('barrio');
+  const [dias, setDias] = useState(7);
+  const [motivo, setMotivo] = useState('');
+  const [zona, setZona] = useState<any>(null);
+  useEffect(() => {
+    setTipo('barrio'); setDias(7); setMotivo(''); setZona(null);
+    if (!order?.barrio) return;
+    sb.from('barrios').select('zone_id,zones(name)').ilike('name', String(order.barrio).trim()).limit(1)
+      .then(({ data }: any) => setZona(data?.[0] ? { id: data[0].zone_id, name: data[0].zones?.name } : null));
+  }, [order?.id]);
+  async function vetar() {
+    const { error } = await sb.rpc('create_veto', { p_kind: tipo, p_barrio: tipo === 'barrio' ? order.barrio : null, p_zone: tipo === 'zone' ? zona?.id : null, p_reason: 'Otro', p_note: motivo, p_days: dias, p_order: order.id });
+    if (error) return say(error);
+    Alert.alert('Listo', tipo === 'barrio' ? `Vetaste el barrio ${order.barrio} por ${dias} días.` : `Vetaste la zona ${zona?.name} por ${dias} días.`);
+    onClose();
+  }
+  return (
+    <Modal visible={!!order} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#000A', justifyContent: 'center', padding: 20 }}>
+        <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 18 }}>
+          <Text style={{ fontSize: 17, fontWeight: '800', marginBottom: 8 }}>Vetar barrio o zona</Text>
+          <Segmento v={tipo} set={setTipo} items={[['barrio', `Barrio ${order?.barrio || ''}`], ...(zona ? [['zone', `Zona ${zona.name}`]] : [])]} />
+          <Text style={{ fontWeight: '700', marginBottom: 6 }}>Vetar por</Text>
+          <Segmento v={dias} set={setDias} items={[[3, '3 días'], [7, '7 días'], [15, '15 días'], [30, '30 días']]} />
+          <TextInput value={motivo} onChangeText={setMotivo} placeholder="Motivo (opcional)" multiline style={{ borderWidth: 1, borderColor: '#CBD6DC', borderRadius: 10, padding: 10, minHeight: 60, marginBottom: 8 }} />
+          <Text style={{ color: '#5B6B77', fontSize: 12, marginBottom: 8 }}>Este veto solo vale para ti. Durante esos días no recibirás ni harás domicilios a ese lugar. Puedes quitarlo cuando quieras.</Text>
+          <Btn t="Vetar" c="#B3261E" on={vetar} />
+          <Btn t="Cancelar" c="#7A8A94" on={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// Comercio: su zona y los barrios donde no hace domicilios
+export function ConfigComercioModal({ visible, store, onClose, onSaved }: any) {
+  const [zones, setZones] = useState<any[]>([]);
+  const [zid, setZid] = useState<string | null>(null);
+  const [bar, setBar] = useState<string[]>([]);
+  const [pick, setPick] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    setZid(store?.zone_id || null); setBar(store?.no_delivery_barrios || []);
+    sb.from('zones').select('id,name').eq('active', true).order('sort').then(({ data }: any) => setZones(data || []));
+  }, [visible]);
+  async function guardar() {
+    const { data, error } = await sb.from('stores').update({ zone_id: zid, no_delivery_barrios: bar }).eq('id', store.id).select().single();
+    if (error) return say(error);
+    onSaved && onSaved(data); onClose();
+  }
+  return (
+    <Modal visible={!!visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#F3F6F8', paddingTop: 40 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+          <Text style={s.h}>Zona y barrios sin domicilio</Text>
+          <Text style={{ fontWeight: '700', marginVertical: 6 }}>Zona de mi tienda</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {zones.map((z) => (
+              <T key={z.id} onPress={() => setZid(z.id)} style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: zid === z.id ? G : '#E3EAEE', marginRight: 8, marginBottom: 8 }}>
+                <Text style={{ color: zid === z.id ? '#fff' : '#3B4C58', fontWeight: '700' }}>{z.name}</Text>
+              </T>))}
+          </View>
+          <Text style={{ fontWeight: '700', marginTop: 10, marginBottom: 6 }}>Barrios donde NO hago domicilios</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {bar.map((b) => (
+              <T key={b} onPress={() => setBar(bar.filter((x) => x !== b))} style={{ backgroundColor: '#FDE2E2', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, marginRight: 6, marginBottom: 6 }}>
+                <Text style={{ color: '#B3261E', fontWeight: '700' }}>{b}  ✕</Text>
+              </T>))}
+          </View>
+          <Btn t="Agregar barrio" c="#5B6B77" on={() => setPick(true)} />
+          <Text style={{ color: '#5B6B77', fontSize: 12, marginVertical: 8 }}>Tus clientes verán este aviso en tu tienda y no podrán pedir desde esos barrios.</Text>
+          <Btn t="Guardar" on={guardar} />
+          <Btn t="Cerrar" c="#7A8A94" on={onClose} />
+        </ScrollView>
+        <BarrioPicker visible={pick} titulo="Barrio sin domicilio" onClose={() => setPick(false)} onPick={(b: string) => { if (!bar.includes(b)) setBar([...bar, b]); setPick(false); }} />
+      </View>
+    </Modal>
+  );
+}
+
+// Repartidor: sus zonas, los barrios donde no va y sus vetos activos
+export function ConfigRepartidorModal({ visible, cfg, onClose, onSaved }: any) {
+  const [zones, setZones] = useState<any[]>([]);
+  const [zs, setZs] = useState<string[]>([]);
+  const [bar, setBar] = useState<string[]>([]);
+  const [pick, setPick] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    setZs(cfg.zones || []); setBar(cfg.barrios || []);
+    sb.from('zones').select('id,name').eq('active', true).order('sort').then(({ data }: any) => setZones(data || []));
+  }, [visible]);
+  async function guardar() {
+    const a = await sb.rpc('set_courier_zones', { p_zones: zs });
+    if (a.error) return say(a.error);
+    const b = await sb.rpc('set_courier_blocked_barrios', { p_barrios: bar });
+    if (b.error) return say(b.error);
+    onSaved && onSaved(); onClose();
+  }
+  async function quitarVeto(id: string) {
+    const { error } = await sb.rpc('lift_veto', { p_id: id });
+    if (error) return say(error);
+    onSaved && onSaved();
+  }
+  return (
+    <Modal visible={!!visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#F3F6F8', paddingTop: 40 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+          <Text style={s.h}>Mi zona de trabajo</Text>
+          <Text style={{ color: '#5B6B77', marginBottom: 8 }}>Solo recibirás domicilios de las zonas que actives. Si no activas ninguna, recibes de todas.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {zones.map((z) => { const on = zs.includes(z.id); return (
+              <T key={z.id} onPress={() => setZs(on ? zs.filter((x) => x !== z.id) : [...zs, z.id])} style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: on ? G : '#E3EAEE', marginRight: 8, marginBottom: 8 }}>
+                <Text style={{ color: on ? '#fff' : '#3B4C58', fontWeight: '700' }}>{z.name}</Text>
+              </T>); })}
+          </View>
+          <Text style={{ fontWeight: '700', marginTop: 10, marginBottom: 6 }}>Barrios donde NO voy</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {bar.map((b) => (
+              <T key={b} onPress={() => setBar(bar.filter((x) => x !== b))} style={{ backgroundColor: '#FDE2E2', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, marginRight: 6, marginBottom: 6 }}>
+                <Text style={{ color: '#B3261E', fontWeight: '700' }}>{b}  ✕</Text>
+              </T>))}
+          </View>
+          <Btn t="Agregar barrio" c="#5B6B77" on={() => setPick(true)} />
+          {!!(cfg.vetos || []).length && <Text style={{ fontWeight: '700', marginTop: 12, marginBottom: 6 }}>Mis vetos activos</Text>}
+          {(cfg.vetos || []).map((v: any) => (
+            <View key={v.id} style={[s.card, s.row]}>
+              <Text numberOfLines={2} style={{ flex: 1, marginRight: 8 }}>{v.kind === 'zone' ? `Zona ${v.zones?.name || ''}` : `Barrio ${v.barrio}`} · hasta {new Date(v.ends_at).toLocaleDateString('es-CO')}</Text>
+              <T onPress={() => quitarVeto(v.id)}><Text style={{ color: '#B3261E', fontWeight: '800' }}>Quitar</Text></T>
+            </View>))}
+          <View style={{ height: 10 }} />
+          <Btn t="Guardar" on={guardar} />
+          <Btn t="Cerrar" c="#7A8A94" on={onClose} />
+        </ScrollView>
+        <BarrioPicker visible={pick} titulo="Barrio donde no voy" onClose={() => setPick(false)} onPick={(b: string) => { if (!bar.includes(b)) setBar([...bar, b]); setPick(false); }} />
+      </View>
+    </Modal>
   );
 }

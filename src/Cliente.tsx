@@ -3,8 +3,7 @@ import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linkin
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { supabase as sb } from './supabase';
-import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track } from './ui';
-import { BeneficiosViajes } from './beneficios';
+import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker } from './ui';
 
 export function Cliente({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -17,6 +16,9 @@ export function Cliente({ me, email }: any) {
   const [prods, setProds] = useState<any[]>([]);
   const [cart, setCart] = useState<any>({});
   const [addr, setAddr] = useState('');
+  const [barrio, setBarrio] = useState('');
+  const [pickB, setPickB] = useState(false);
+  const [bloq, setBloq] = useState<any>({ barrios: [], zonas: [] });
   const [sending, setSending] = useState(false);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
@@ -34,9 +36,6 @@ export function Cliente({ me, email }: any) {
   const [pin, setPin] = useState<any>(null);
   const [lugarFoto, setLugarFoto] = useState<any>(null);
   const [masOpen, setMasOpen] = useState(false);
-  // Cupón de descuento del comercio y beneficios en viajes (Cerquita Móvil)
-  const [coupon, setCoupon] = useState('');
-  const [cMsg, setCMsg] = useState<any>(null);
 
   const loadAll = useCallback(async () => {
     const [a, b, c, d] = await Promise.all([
@@ -75,24 +74,15 @@ export function Cliente({ me, email }: any) {
   }
   async function open(st: any) {
     if (st.is_open === false) return Alert.alert('Comercio cerrado', 'Este comercio no recibe pedidos por ahora.');
-    setStore(st); setCart({}); setPay('cash'); setCoupon(''); setCMsg(null); setNoAddr(false); setPin(null); setLugarFoto(null);
+    setStore(st); setCart({}); setPay('cash'); setNoAddr(false); setPin(null); setLugarFoto(null);
+    sb.rpc('store_delivery_blocks', { p_store: st.id }).then(({ data: bl }: any) => setBloq(bl || { barrios: [], zonas: [] }));
     const { data } = await sb.from('products').select('*').eq('store_id', st.id);
     setProds(data || []);
   }
   const setQty = (id: string, d: number) => setCart({ ...cart, [id]: Math.max(0, (cart[id] || 0) + d) });
   const lines = prods.filter((p) => cart[p.id] > 0).map((p) => ({ id: p.id, name: p.name, price: p.price, qty: cart[p.id] }));
   const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
-  const desc = cMsg?.ok ? Math.min(cMsg.discount, subtotal) : 0;
-  const total = subtotal + (lines.length ? fee : 0) - desc;
-  async function aplicarCupon(silencioso = false) {
-    const code = coupon.trim();
-    if (!code) { setCMsg(null); return; }
-    if (!subtotal) { if (!silencioso) Alert.alert('Primero elige productos', 'Agrega productos y luego aplica tu cupón.'); return; }
-    const { data, error } = await sb.rpc('check_coupon', { p_code: code, p_store: store.id, p_subtotal: subtotal });
-    if (error) { if (!silencioso) say(error); return; }
-    setCMsg(data);
-  }
-  useEffect(() => { if (cMsg?.ok) aplicarCupon(true); }, [subtotal]);
+  const total = subtotal + (lines.length ? fee : 0);
 
   async function payOrder(orderId: string) {
     const { data, error } = await sb.functions.invoke('wompi-create-payment', { body: { order_id: orderId } });
@@ -107,14 +97,16 @@ export function Cliente({ me, email }: any) {
   async function order() {
     if (!lines.length) return Alert.alert('Elige al menos un producto', 'Toca el + de un producto para agregarlo.');
     if (!addr.trim()) return Alert.alert(noAddr ? 'Falta la referencia' : 'Falta tu dirección', noAddr ? 'Describe cómo llegar a tu ubicación (por ejemplo: casa azul, frente a la cancha).' : 'Escribe la dirección de entrega, o marca que tu lugar no tiene dirección.');
+    if (!barrio) return Alert.alert('Falta tu barrio', 'Elige el barrio de tu dirección para poder entregarte tu pedido.');
+    if ((bloq.barrios || []).some((x: string) => String(x).trim().toLowerCase() === barrio.trim().toLowerCase())) return Alert.alert('Sin domicilio', 'Esta tienda no hace domicilios a tu barrio por ahora.');
     setSending(true);
     try {
       const c = await getPos();
       if (!c) { Alert.alert('No pude ubicarte', 'Activa el GPS, da permiso de ubicación a Cerquita y vuelve a intentar.'); return; }
       const dest = (noAddr && pin) ? pin : c;
-      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cMsg?.ok ? coupon.trim() : null }).select('id').single();
+      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null }).select('id').single();
       if (error) { say(error); return; }
-      setStore(null); setCart({}); setCoupon(''); setCMsg(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
+      setStore(null); setCart({}); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
       if (pay === 'electronic' && nuevo) payOrder(nuevo.id); else Alert.alert('Pedido enviado', 'El comercio ya lo recibió.');
     } catch (e) { say(e); } finally { setSending(false); }
   }
@@ -172,6 +164,11 @@ export function Cliente({ me, email }: any) {
         <T onPress={() => toggleFav(store)}><Ico n={favs.includes(store.id) ? 'heart' : 'heart-outline'} c={favs.includes(store.id) ? '#E8467C' : '#9AA7AF'} z={28} /></T>
         <T onPress={() => Share.share({ message: `Mira el menú de ${store.name}: https://proasechdc-art.github.io/cerquita-web/menu.html?t=${store.id}` })} style={{ marginLeft: 12 }}><Ico n="share-variant-outline" c="#9AA7AF" z={26} /></T>
       </View>
+      {((bloq.barrios || []).length > 0 || (bloq.zonas || []).length > 0) && (
+        <View style={{ backgroundColor: '#FFF1E3', borderRadius: 12, padding: 12, marginBottom: 10 }}>
+          <Text style={{ color: '#8A3B08', lineHeight: 19 }}><Text style={{ fontWeight: '800' }}>No hacemos domicilios a: </Text>{[...(bloq.zonas || []).map((z: string) => `zona ${z}`), ...(bloq.barrios || [])].join(', ')}.</Text>
+        </View>
+      )}
       <Text style={s.h}>Productos</Text>
       {Object.entries(prods.reduce((a: any, p: any) => { const k = p.category || 'Sin categoría'; (a[k] = a[k] || []).push(p); return a; }, {})).map(([cat, list]: any, gi: number, todos: any[]) => (
         <View key={cat}>
@@ -202,15 +199,8 @@ export function Cliente({ me, email }: any) {
         {!lines.length && <Text>Aún no has elegido productos.</Text>}
         <View style={[s.row, { marginTop: 6 }]}><Text>Subtotal</Text><Text>{money(subtotal)}</Text></View>
         <View style={s.row}><Text>Domicilio</Text><Text>{money(lines.length ? fee : 0)}</Text></View>
-        {desc > 0 && <View style={s.row}><Text style={{ color: G, fontWeight: '700' }}>Descuento cupón</Text><Text style={{ color: G, fontWeight: '700' }}>- {money(desc)}</Text></View>}
         <View style={[s.row, { marginTop: 4 }]}><Text style={{ fontWeight: '900', color: N }}>Total a pagar</Text><Text style={{ fontWeight: '900', color: G, fontSize: 18 }}>{money(total)}</Text></View>
       </View>
-      <Text style={[s.h, { marginTop: 4 }]}>¿Tienes un cupón?</Text>
-      <View style={[s.rowc, { marginBottom: 4 }]}>
-        <View style={{ flex: 1 }}><Inp placeholder="Código de descuento" autoCapitalize="characters" value={coupon} onChangeText={(t: string) => { setCoupon(t); setCMsg(null); }} /></View>
-        <T onPress={() => aplicarCupon()} style={[s.chip2, { marginLeft: 8, paddingVertical: 12, paddingHorizontal: 16 }]}><Text style={{ color: N, fontWeight: '800' }}>Aplicar</Text></T>
-      </View>
-      {!!cMsg && <Text style={{ color: cMsg.ok ? G : '#D32F2F', fontWeight: '700', marginBottom: 10 }}>{cMsg.ok ? `Cupón aplicado: ${cMsg.description}` : cMsg.message}</Text>}
       <Text style={[s.h, { marginTop: 4 }]}>Método de pago</Text>
       <View style={{ flexDirection: 'row', marginBottom: 6 }}>
         <T onPress={() => setPay('cash')} style={[s.chip2, { paddingVertical: 12, paddingHorizontal: 16 }, pay === 'cash' && { backgroundColor: G, borderColor: G }]}>
@@ -224,6 +214,10 @@ export function Cliente({ me, email }: any) {
         <Text style={{ marginLeft: 8, flex: 1 }}>Mi lugar no tiene dirección (sin nomenclatura)</Text>
       </T>
       <Inp placeholder={noAddr ? 'Cómo llegar (ej: casa azul, frente a la cancha)' : 'Tu dirección de entrega'} value={addr} onChangeText={setAddr} />
+      <T onPress={() => setPickB(true)} style={{ borderWidth: 1, borderColor: barrio ? G : '#CBD6DC', borderRadius: 12, padding: 14, marginBottom: 10, backgroundColor: '#fff' }}>
+        <Text style={{ color: barrio ? '#14212B' : '#5B6B77', fontWeight: barrio ? '700' : '400' }}>{barrio ? `Barrio: ${barrio}` : 'Elige tu barrio'}</Text>
+      </T>
+      <BarrioPicker visible={pickB} onClose={() => setPickB(false)} onPick={(b: string) => { setBarrio(b); setPickB(false); }} />
       {noAddr && (
         <View style={{ marginBottom: 10 }}>
           <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Toca el mapa o arrastra el pin hasta tu puerta. El repartidor verá este punto exacto.</Text>
@@ -261,7 +255,6 @@ export function Cliente({ me, email }: any) {
         <Ico n="magnify" c="#7A8A94" z={22} />
         <TextInput style={{ flex: 1, marginLeft: 8 }} placeholder="¿Qué quieres pedir hoy?" placeholderTextColor="#8A98A1" value={q} onChangeText={setQ} />
       </View>
-      <BeneficiosViajes />
       <View style={s.grid}>
         {CATS.map((c) => (
           <T key={c.k} style={s.cat} onPress={() => c.k === 'mas' ? setMasOpen(!masOpen) : c.soon ? Alert.alert('Próximamente', `${c.t} llegará pronto a Cerquita.`) : setCat(cat === c.k ? '' : c.k)}>

@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import { BeneficiosViajes } from './beneficios';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
-import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist } from './ui';
+import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal } from './ui';
 
 export function Repartidor({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -14,6 +13,22 @@ export function Repartidor({ me, email }: any) {
   const [pedirCodigo, setPedirCodigo] = useState(false);
   const [codigo, setCodigo] = useState('');
   const [cmsg, setCmsg] = useState('');
+  const [vetoOrder, setVetoOrder] = useState<any>(null);
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [cfg, setCfg] = useState<any>({ zones: [], barrios: [], vetos: [] });
+  const [bmap, setBmap] = useState<any>({});
+  const cargarCfg = useCallback(async () => {
+    const [z, b, v, bm] = await Promise.all([
+      sb.from('courier_zones').select('zone_id').eq('courier_id', me.id),
+      sb.from('courier_blocked_barrios').select('barrio').eq('courier_id', me.id),
+      sb.from('vetoes').select('id,kind,barrio,zone_id,ends_at,zones(name)').eq('created_by', me.id).is('lifted_at', null).gt('ends_at', new Date().toISOString()),
+      sb.from('barrios').select('name,zone_id').eq('active', true)]);
+    const mp: any = {};
+    (bm.data || []).forEach((x: any) => { mp[String(x.name).trim().toLowerCase()] = x.zone_id; });
+    setCfg({ zones: (z.data || []).map((x: any) => x.zone_id), barrios: (b.data || []).map((x: any) => x.barrio), vetos: v.data || [] });
+    setBmap(mp);
+  }, [me.id]);
+  useEffect(() => { cargarCfg(); }, [cargarCfg]);
   const [online, setOnline] = useState(false);
   const [pos, setPos] = useState<any>(null);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -97,7 +112,16 @@ export function Repartidor({ me, email }: any) {
   // (ganancias que Cerquita aún no le ha liquidado, menos el efectivo que ya tiene por entregar)
   // sea igual o mayor al valor del pedido. Los pedidos con pago electrónico se ofrecen a todos.
   const saldoOk = (o: any) => o.payment_method !== 'cash' || neto >= Number(o.total || 0);
-  const libres = orders.filter((o) => o.status === 'ready' && !o.courier_id && !hidden.includes(o.id));
+  // Solo se ofrecen pedidos de mis zonas, sin los barrios que excluí ni los que vetó el propio repartidor
+  const okZona = (o: any) => {
+    const zid = o.stores?.zone_id;
+    const b = String(o.barrio || '').trim().toLowerCase();
+    if (cfg.zones.length && zid && !cfg.zones.includes(zid)) return false;
+    if (b && cfg.barrios.some((x: string) => String(x).trim().toLowerCase() === b)) return false;
+    if (b && cfg.vetos.some((v: any) => (v.kind === 'barrio' && String(v.barrio || '').trim().toLowerCase() === b) || (v.kind === 'zone' && bmap[b] === v.zone_id))) return false;
+    return true;
+  };
+  const libres = orders.filter((o) => o.status === 'ready' && !o.courier_id && !hidden.includes(o.id)).filter(okZona);
   const avail = libres.filter(saldoOk);
   const bloqueados = libres.length - avail.length;
   const entregas = orders.filter((o) => o.courier_id === me.id && o.status === 'delivered');
@@ -121,7 +145,6 @@ export function Repartidor({ me, email }: any) {
   );
   else if (tab === 'ganancias') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
-      <BeneficiosViajes />
       <Text style={s.h}>Ganancias</Text>
       <View style={s.card}>
         <View style={s.row}><Text>Ganancias acumuladas</Text><Text style={{ fontWeight: '900', color: G }}>{money(pend)}</Text></View>
@@ -166,12 +189,19 @@ export function Repartidor({ me, email }: any) {
           {!lista.length && <Text style={{ color: '#5B6B77' }}>{vista === 'historial' ? 'No hay pedidos en el historial.' : 'No has guardado pedidos.'}</Text>}
           {lista.map((o) => (
             <TarjetaHist key={o.id} o={o} titulo={o.stores?.name || 'Pedido'} detalle={`${ago(o.delivered_at || o.status_at || o.created_at)} · ${o.status === 'delivered' ? 'Ganaste ' + money(o.courier_earnings || 0) : 'Cancelado'}`}
-              saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} />
+              saved={!!fl(o).saved} onSave={() => mark(o.id, !fl(o).saved, false)} onHide={() => mark(o.id, false, true)} onVeto={o.barrio ? () => setVetoOrder(o) : undefined} />
           ))}
           <Text style={{ color: '#5B6B77', fontSize: 12, marginTop: 6 }}>Nada se borra: los pedidos quedan guardados en el sistema. Ocultar solo los quita de esta lista.</Text>
         </>);
       })()}
+      <VetoModal order={vetoOrder} onClose={() => { setVetoOrder(null); cargarCfg(); }} />
+      <ConfigRepartidorModal visible={cfgOpen} cfg={cfg} onClose={() => setCfgOpen(false)} onSaved={cargarCfg} />
       {vista === 'ofertas' && (<>
+        <View style={[s.card, { marginBottom: 10 }]}>
+          <Text style={{ fontWeight: '800' }}>Mi zona de trabajo</Text>
+          <Text numberOfLines={2} style={{ color: '#5B6B77', marginVertical: 4 }}>{cfg.zones.length ? `${cfg.zones.length} zona(s) activa(s)` : 'Recibes pedidos de todas las zonas'}{cfg.barrios.length ? ` · ${cfg.barrios.length} barrio(s) que no cubres` : ''}</Text>
+          <Btn t="Cambiar mi zona y barrios" c="#5B6B77" on={() => setCfgOpen(true)} />
+        </View>
       {cash > 0 && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginBottom: 10 }}><Text style={{ color: '#E65100', fontWeight: '800' }}>Efectivo pendiente por entregar: {money(cash)}</Text></View>}
       {!online && <Text style={{ marginVertical: 12, textAlign: 'center' }}>Estás desconectado. Activa "En línea" arriba para recibir pedidos.</Text>}
       {online && !pos && <Text style={{ marginVertical: 8 }}>Buscando tu ubicación…</Text>}
@@ -199,6 +229,7 @@ export function Repartidor({ me, email }: any) {
               </View>
             </View>
           </Modal>
+          {!!active.barrio && <Btn t="Vetar barrio o zona" c="#B3261E" on={() => setVetoOrder(active)} />}
         </View>)}
       {online && !active && <>
         <Text style={s.h}>Ofertas de pedidos</Text>
