@@ -130,15 +130,17 @@ function Root() {
   );
 }
 
-class ErrorBoundary extends React.Component<any, { err: any }> {
-  state = { err: null as any };
+class ErrorBoundary extends React.Component<any, { err: any; where: string }> {
+  state = { err: null as any, where: '' };
   static getDerivedStateFromError(err: any) { return { err }; }
+  componentDidCatch(_e: any, info: any) { this.setState({ where: String(info?.componentStack || '').split('\n').slice(0, 6).join('\n') }); }
   render() {
     if (this.state.err) return (
       <SafeAreaView style={[s.center, { backgroundColor: N }]}>
         <Logo light k={1.5} />
         <Text style={{ color: '#fff', marginVertical: 16, textAlign: 'center' }}>Ocurrió un error: {String(this.state.err?.message || this.state.err)}</Text>
-        <Btn t="Reintentar" on={() => this.setState({ err: null })} />
+        {!!this.state.where && <Text style={{ color: '#BFD3DD', fontSize: 11, textAlign: 'left', marginBottom: 12 }}>{this.state.where}</Text>}
+        <Btn t="Reintentar" on={() => this.setState({ err: null, where: '' })} />
       </SafeAreaView>
     );
     return this.props.children;
