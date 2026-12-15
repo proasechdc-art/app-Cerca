@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput, TouchableOpacity as T } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
@@ -38,6 +39,24 @@ export function Repartidor({ me, email }: any) {
   const [liqs, setLiqs] = useState<any[]>([]);
   const [rating, setRating] = useState('—');
   const mapRef = useRef<any>(null);
+  // Ganancias: ocultar/ver y total por período
+  const [ocultas, setOcultas] = useState(false);
+  const [periodo, setPeriodo] = useState('mes');
+  const [totPer, setTotPer] = useState<{ total: number; n: number } | null>(null);
+  const [mapaSat, setMapaSat] = useState(false);
+  useEffect(() => { AsyncStorage.getItem('gan_ocultas_' + me.id).then((v) => setOcultas(v === '1')).catch(() => {}); }, [me.id]);
+  const cambiarOcultas = () => { const n = !ocultas; setOcultas(n); AsyncStorage.setItem('gan_ocultas_' + me.id, n ? '1' : '0').catch(() => {}); };
+  const mm = (v: number) => (ocultas ? '••••••' : money(v));
+  const desdePeriodo = (p: string) => {
+    const d = new Date();
+    if (p === 'semana') d.setDate(d.getDate() - 7);
+    else if (p === 'mes') { d.setDate(1); d.setHours(0, 0, 0, 0); }
+    else if (p === 'trimestre') d.setMonth(d.getMonth() - 3);
+    else if (p === 'semestre') d.setMonth(d.getMonth() - 6);
+    else { d.setMonth(0, 1); d.setHours(0, 0, 0, 0); }
+    return d.toISOString();
+  };
+  const TITULO_PER: any = { semana: 'Últimos 7 días', mes: 'Este mes', trimestre: 'Últimos 3 meses', semestre: 'Últimos 6 meses', anio: 'Este año' };
   const centered = useRef(false);
   const activeRef = useRef<any>(null);
   const active = orders.find((o) => o.courier_id === me.id && o.status === 'on_way');
@@ -54,6 +73,13 @@ export function Repartidor({ me, email }: any) {
     setRating(v.length ? (v.reduce((a: number, c: number) => a + c, 0) / v.length).toFixed(1) : '—');
   }, []);
   useEffect(() => { loadFin(); }, [tab, orders.length]);
+  useEffect(() => {
+    if (tab !== 'ganancias') return;
+    let vivo = true;
+    sb.from('ledger_entries').select('amount').eq('kind', 'courier_earning').gte('created_at', desdePeriodo(periodo)).limit(5000)
+      .then(({ data }: any) => { if (vivo) setTotPer({ total: (data || []).reduce((a: number, m: any) => a + (m.amount || 0), 0), n: (data || []).length }); });
+    return () => { vivo = false; };
+  }, [tab, periodo, orders.length]);
   useEffect(() => {
     if (!online) { centered.current = false; return; }
     let sub: any; let dead = false;
@@ -136,34 +162,53 @@ export function Repartidor({ me, email }: any) {
   const KL: any = { courier_earning: 'Ganancia por domicilio', courier_cash_pending: 'Efectivo recibido por conciliar', adjustment: 'Ajuste por reclamo' };
   let body: any;
   if (tab === 'mapa') body = (
-    <MapView ref={mapRef} style={{ flex: 1 }} initialRegion={pos ? { ...pos, latitudeDelta: 0.03, longitudeDelta: 0.03 } : DEF} showsUserLocation>
+    <MapView ref={mapRef} style={{ flex: 1 }} userInterfaceStyle="light" mapType={mapaSat ? 'hybrid' : 'standard'} initialRegion={pos ? { ...pos, latitudeDelta: 0.03, longitudeDelta: 0.03 } : DEF} showsUserLocation>
       {avail.map((o) => o.stores?.lat != null && <Marker key={o.id} coordinate={{ latitude: o.stores.lat, longitude: o.stores.lng }} title={o.stores.name} description={`Ganas ${money(o.courier_earnings || 0)}`} pinColor={O} />)}
       {active?.stores?.lat != null && <Marker coordinate={{ latitude: active.stores.lat, longitude: active.stores.lng }} title={active.stores.name} description="Recoger aquí" pinColor={O} />}
       {active?.dest_lat != null && <Marker coordinate={{ latitude: active.dest_lat, longitude: active.dest_lng }} title="Entregar aquí" pinColor={G} />}
-      {line.length > 1 && <Polyline coordinates={line} strokeColor={B} strokeWidth={4} />}
+      {line.length > 1 && <Polyline coordinates={line} strokeColor={B} strokeWidth={5} />}
     </MapView>
+  );
+  if (tab === 'mapa') body = (
+    <View style={{ flex: 1 }}>
+      {body}
+      <T onPress={() => setMapaSat(!mapaSat)} style={{ position: 'absolute', top: 12, right: 12, backgroundColor: '#fff', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, elevation: 4 }}><Text style={{ fontWeight: '800', color: N }}>{mapaSat ? 'Mapa' : 'Sat.'}</Text></T>
+    </View>
   );
   else if (tab === 'ganancias') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
-      <Text style={s.h}>Ganancias</Text>
+      <View style={[s.row, { marginBottom: 8 }]}>
+        <Text style={[s.h, { marginBottom: 0 }]}>Ganancias</Text>
+        <T onPress={cambiarOcultas} style={{ backgroundColor: ocultas ? G : '#E5E9EC', paddingVertical: 8, paddingHorizontal: 14, borderRadius: 18 }}><Text style={{ fontWeight: '800', color: ocultas ? '#fff' : N }}>{ocultas ? 'Ver ganancias' : 'Ocultar ganancias'}</Text></T>
+      </View>
       <View style={s.card}>
-        <View style={s.row}><Text>Ganancias acumuladas</Text><Text style={{ fontWeight: '900', color: G }}>{money(pend)}</Text></View>
-        <View style={[s.row, { marginTop: 4 }]}><Text>Efectivo pendiente</Text><Text style={{ fontWeight: '900', color: O }}>- {money(cash)}</Text></View>
-        <View style={[s.row, { marginTop: 10 }]}><Text style={{ fontWeight: '900', color: N }}>{neto >= 0 ? 'Pago neto' : 'Debes entregar'}</Text><Text style={{ fontWeight: '900', fontSize: 20, color: neto >= 0 ? G : '#D32F2F' }}>{money(Math.abs(neto))}</Text></View>
+        <View style={s.row}><Text>Ganancias acumuladas</Text><Text style={{ fontWeight: '900', color: G }}>{mm(pend)}</Text></View>
+        <View style={[s.row, { marginTop: 4 }]}><Text>Efectivo pendiente</Text><Text style={{ fontWeight: '900', color: O }}>- {mm(cash)}</Text></View>
+        <View style={[s.row, { marginTop: 10 }]}><Text style={{ fontWeight: '900', color: N }}>{neto >= 0 ? 'Pago neto' : 'Debes entregar'}</Text><Text style={{ fontWeight: '900', fontSize: 20, color: neto >= 0 ? G : '#D32F2F' }}>{mm(Math.abs(neto))}</Text></View>
       </View>
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 12 }}>El efectivo pendiente es el dinero de los pedidos en efectivo que debes entregar a Cerquita. Se descuenta en tu liquidación.</Text>
+      <Text style={s.h}>Mis ganancias por período</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+        {[['semana', 'Semana'], ['mes', 'Mes'], ['trimestre', 'Trimestre'], ['semestre', 'Semestre'], ['anio', 'Año']].map(([k, l]) => (
+          <T key={k} onPress={() => setPeriodo(k)} style={[s.chip2, periodo === k && { backgroundColor: G, borderColor: G }]}><Text style={{ fontWeight: '800', color: periodo === k ? '#fff' : N }}>{l}</Text></T>))}
+      </View>
+      <View style={[s.card, { marginBottom: 14 }]}>
+        <Text style={{ color: '#6B7A85' }}>{TITULO_PER[periodo]}</Text>
+        <Text style={{ fontSize: 28, fontWeight: '900', color: G, marginVertical: 4 }}>{totPer ? mm(totPer.total) : 'Calculando…'}</Text>
+        <Text style={{ color: '#555' }}>{totPer ? `${totPer.n} domicilio${totPer.n === 1 ? '' : 's'}` : ' '}</Text>
+      </View>
       <Text style={s.h}>Movimientos</Text>
       {!movs.length && <Text style={{ marginBottom: 10 }}>Aún no tienes movimientos. Aparecen al entregar pedidos.</Text>}
       {movs.map((m) => (
         <View key={m.id} style={[s.card, s.row]}>
           <View style={{ flex: 1 }}><Text style={s.b}>{KL[m.kind] || m.kind}</Text><Text style={{ color: '#888', fontSize: 11 }}>{ago(m.created_at)}</Text></View>
-          <Text style={{ fontWeight: '900', color: m.kind === 'courier_earning' ? G : O }}>{m.kind === 'courier_earning' ? '+' : '-'} {money(Math.abs(m.amount))}</Text>
+          <Text style={{ fontWeight: '900', color: m.kind === 'courier_earning' ? G : O }}>{m.kind === 'courier_earning' ? '+' : '-'} {mm(Math.abs(m.amount))}</Text>
         </View>))}
       <Text style={[s.h, { marginTop: 8 }]}>Mis liquidaciones</Text>
       {!liqs.length && <Text>Aún no tienes liquidaciones.</Text>}
       {liqs.map((l) => (
         <View key={l.id} style={[s.card, s.row]}>
-          <View><Text style={s.b}>Neto {money(l.net_amount)}</Text><Text style={{ color: '#888', fontSize: 11 }}>Ganancias {money(l.gross_amount)} - efectivo {money(l.cash_applied)} · {ago(l.created_at)}</Text></View>
+          <View><Text style={s.b}>Neto {mm(l.net_amount)}</Text><Text style={{ color: '#888', fontSize: 11 }}>Ganancias {mm(l.gross_amount)} - efectivo {mm(l.cash_applied)} · {ago(l.created_at)}</Text></View>
           <Text style={{ fontWeight: '800', color: l.status === 'PAGADA' ? G : O }}>{l.status}</Text>
         </View>))}
     </ScrollView>
