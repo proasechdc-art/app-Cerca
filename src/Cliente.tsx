@@ -21,6 +21,7 @@ export function Cliente({ me, email }: any) {
   const [pickB, setPickB] = useState(false);
   const [bloq, setBloq] = useState<any>({ barrios: [], zonas: [] });
   const [sending, setSending] = useState(false);
+  const [cpIn, setCpIn] = useState(''); const [cp, setCp] = useState<any>(null); const [cpMsg, setCpMsg] = useState('');
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [here, setHere] = useState('Mi ubicación');
@@ -81,7 +82,7 @@ export function Cliente({ me, email }: any) {
   }
   async function open(st: any) {
     if (st.is_open === false) return Alert.alert('Comercio cerrado', 'Este comercio no recibe pedidos por ahora.');
-    setStore(st); setCart({}); setPay('cash'); setNoAddr(false); setPin(null); setLugarFoto(null);
+    setStore(st); setCart({}); setPay('cash'); setNoAddr(false); setPin(null); setLugarFoto(null); setCp(null); setCpIn(''); setCpMsg('');
     sb.rpc('store_delivery_blocks', { p_store: st.id }).then(({ data: bl }: any) => setBloq(bl || { barrios: [], zonas: [] }));
     const { data } = await sb.from('products').select('*').eq('store_id', st.id);
     setProds(data || []);
@@ -90,7 +91,17 @@ export function Cliente({ me, email }: any) {
   const lines = prods.filter((p) => cart[p.id] > 0).map((p) => ({ id: p.id, name: p.name, price: p.price, qty: cart[p.id] }));
   const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
   const feeAct = dtype === 'grande' ? (rateGrande ?? fee) : dtype === 'intermunicipal' ? (muni?.fee || 0) : fee;
-  const total = subtotal + (lines.length ? feeAct : 0);
+  const cpOk = !!cp && cp.sub === subtotal && lines.length > 0;
+  const descuento = cpOk ? Math.min(cp.discount, subtotal) : 0;
+  const total = subtotal + (lines.length ? feeAct : 0) - descuento;
+  async function aplicarCupon() {
+    const c = cpIn.trim().toUpperCase();
+    if (!c) return;
+    if (!lines.length) return Alert.alert('Elige productos primero', 'El cupón se calcula sobre tu compra.');
+    const { data, error } = await sb.rpc('check_coupon', { p_code: c, p_store: store.id, p_subtotal: subtotal });
+    if (error || !data?.ok) { setCp(null); setCpMsg(data?.message || error?.message || 'Cupón no válido'); return; }
+    setCp({ code: c, discount: data.discount, sub: subtotal }); setCpMsg(`Cupón aplicado: ${data.description || 'descuento'} (-${money(data.discount)})`);
+  }
 
   async function payOrder(orderId: string) {
     const { data, error } = await sb.functions.invoke('wompi-create-payment', { body: { order_id: orderId } });
@@ -113,9 +124,9 @@ export function Cliente({ me, email }: any) {
       const c = await getPos();
       if (!c) { Alert.alert('No pude ubicarte', 'Activa el GPS, da permiso de ubicación a Cerquita y vuelve a intentar.'); return; }
       const dest = (noAddr && pin) ? pin : c;
-      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null }).select('id').single();
+      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cpOk ? cp.code : null }).select('id').single();
       if (error) { say(error); return; }
-      setStore(null); setCart({}); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
+      setStore(null); setCart({}); setCp(null); setCpIn(''); setCpMsg(''); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
       if (pay === 'electronic' && nuevo) payOrder(nuevo.id); else Alert.alert('Pedido enviado', 'El comercio ya lo recibió.');
     } catch (e) { say(e); } finally { setSending(false); }
   }
@@ -208,9 +219,16 @@ export function Cliente({ me, email }: any) {
         {!lines.length && <Text>Aún no has elegido productos.</Text>}
         <View style={[s.row, { marginTop: 6 }]}><Text>Subtotal</Text><Text>{money(subtotal)}</Text></View>
         <View style={s.row}><Text>Domicilio{dtype === 'grande' ? ' (carro grande)' : dtype === 'intermunicipal' && muni ? ` (a ${muni.name})` : ''}</Text><Text>{money(lines.length ? feeAct : 0)}</Text></View>
+        {descuento > 0 && <View style={s.row}><Text style={{ color: '#B45309' }}>Descuento ({cp.code})</Text><Text style={{ color: '#B45309' }}>-{money(descuento)}</Text></View>}
         <View style={[s.row, { marginTop: 4 }]}><Text style={{ fontWeight: '900', color: N }}>Total a pagar</Text><Text style={{ fontWeight: '900', color: G, fontSize: 18 }}>{money(total)}</Text></View>
       </View>
       <TipoEntrega dtype={dtype} setDtype={setDtype} muni={muni} setMuni={setMuni} rateGrande={rateGrande} munis={munis} />
+      <Text style={[s.h, { marginTop: 4 }]}>Cupón de descuento</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><Inp placeholder="Escribe tu código (opcional)" autoCapitalize="characters" maxLength={20} value={cpIn} onChangeText={(v: string) => { setCpIn(v.toUpperCase().replace(/[^A-Z0-9]/g, '')); setCp(null); setCpMsg(''); }} /></View>
+        <T onPress={aplicarCupon} style={{ backgroundColor: G, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16, marginLeft: 8, marginBottom: 8 }}><Text style={{ color: '#fff', fontWeight: '800' }}>Aplicar</Text></T>
+      </View>
+      {!!cpMsg && <Text style={{ color: cp ? '#14703A' : '#B3261E', fontSize: 12, marginBottom: 8 }}>{cpMsg}{cp && !cpOk ? ' · cambiaste tus productos, vuelve a aplicar el cupón.' : ''}</Text>}
       <Text style={[s.h, { marginTop: 4 }]}>Método de pago</Text>
       <View style={{ flexDirection: 'row', marginBottom: 6 }}>
         <T onPress={() => setPay('cash')} style={[s.chip2, { paddingVertical: 12, paddingHorizontal: 16 }, pay === 'cash' && { backgroundColor: G, borderColor: G }]}>

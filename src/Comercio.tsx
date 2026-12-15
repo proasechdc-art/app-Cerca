@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking } 
 import { supabase as sb } from './supabase';
 import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2, VetoModal, ConfigComercioModal } from './ui';
 import { imprimirRecibo } from './recibo';
+import { PromosCard } from './promos';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -183,6 +184,7 @@ export function Comercio({ me, email }: any) {
           <Btn t="Abrir cargador de Excel" on={() => Linking.openURL('https://proasechdc-art.github.io/cerquita-web/cargar-productos.html')} />
         </View>
       )}
+      {store && <PromosCard store={store} />}
       {store && (
         <View style={[s.card, { marginBottom: 14 }]}>
           <Text style={{ fontWeight: '800', fontSize: 15 }}>Tu menú digital</Text>
