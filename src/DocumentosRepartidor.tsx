@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase as sb } from './supabase';
 import { s, G, N, O, B, say, abrirWeb, Ico, Btn, Inp, Perfil } from './ui';
 import { Repartidor } from './Repartidor';
+import { VehiculoBloque } from './entregas';
 
 const fmt = (d?: string) => {
   if (!d) return '';
@@ -104,6 +105,7 @@ function Docs({ app, me, reload }: any) {
   return (
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <Text style={s.h}>Verificación de repartidor</Text>
+      <VehiculoBloque app={app} me={me} editable={editable} reload={reload} />
       <View style={{ backgroundColor: aviso.c, borderRadius: 12, padding: 12, marginBottom: 12 }}>
         <Text style={{ color: aviso.t, fontWeight: '700' }}>{aviso.m}</Text>
       </View>

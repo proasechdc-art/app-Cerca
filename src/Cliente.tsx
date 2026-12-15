@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linkin
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { supabase as sb } from './supabase';
+import { TipoEntrega } from './entregas';
 import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker } from './ui';
 
 export function Cliente({ me, email }: any) {
@@ -31,6 +32,10 @@ export function Cliente({ me, email }: any) {
   const [cDesc, setCDesc] = useState('');
   const [claims, setClaims] = useState<any[]>([]);
   const [fee, setFee] = useState(0);
+  const [dtype, setDtype] = useState('normal');
+  const [muni, setMuni] = useState<any>(null);
+  const [rateGrande, setRateGrande] = useState<number | null>(null);
+  const [munis, setMunis] = useState<any[]>([]);
   const [pay, setPay] = useState('cash');
   const [noAddr, setNoAddr] = useState(false);
   const [pin, setPin] = useState<any>(null);
@@ -46,6 +51,8 @@ export function Cliente({ me, email }: any) {
     ]);
     setStores(a.data || []);
     sb.from('finance_settings').select('courier_fee').eq('id', 1).maybeSingle().then(({ data }) => setFee(data?.courier_fee || 0));
+    sb.from('delivery_rates').select('amount').eq('key', 'grande').maybeSingle().then(({ data }: any) => setRateGrande(data ? data.amount : null));
+    sb.from('municipios').select('id,name,region,fee').eq('active', true).neq('name', 'Quibdó').order('sort').then(({ data }: any) => setMunis(data || []));
     const m: any = {}; (b.data || []).forEach((x: any) => { m[x.store_id] = x; }); setStats(m);
     setFavs((c.data || []).map((x: any) => x.store_id));
     setReviewed((d.data || []).map((x: any) => x.order_id));
@@ -82,7 +89,8 @@ export function Cliente({ me, email }: any) {
   const setQty = (id: string, d: number) => setCart({ ...cart, [id]: Math.max(0, (cart[id] || 0) + d) });
   const lines = prods.filter((p) => cart[p.id] > 0).map((p) => ({ id: p.id, name: p.name, price: p.price, qty: cart[p.id] }));
   const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
-  const total = subtotal + (lines.length ? fee : 0);
+  const feeAct = dtype === 'grande' ? (rateGrande ?? fee) : dtype === 'intermunicipal' ? (muni?.fee || 0) : fee;
+  const total = subtotal + (lines.length ? feeAct : 0);
 
   async function payOrder(orderId: string) {
     const { data, error } = await sb.functions.invoke('wompi-create-payment', { body: { order_id: orderId } });
@@ -97,16 +105,17 @@ export function Cliente({ me, email }: any) {
   async function order() {
     if (!lines.length) return Alert.alert('Elige al menos un producto', 'Toca el + de un producto para agregarlo.');
     if (!addr.trim()) return Alert.alert(noAddr ? 'Falta la referencia' : 'Falta tu dirección', noAddr ? 'Describe cómo llegar a tu ubicación (por ejemplo: casa azul, frente a la cancha).' : 'Escribe la dirección de entrega, o marca que tu lugar no tiene dirección.');
-    if (!barrio) return Alert.alert('Falta tu barrio', 'Elige el barrio de tu dirección para poder entregarte tu pedido.');
-    if ((bloq.barrios || []).some((x: string) => String(x).trim().toLowerCase() === barrio.trim().toLowerCase())) return Alert.alert('Sin domicilio', 'Esta tienda no hace domicilios a tu barrio por ahora.');
+    if (dtype === 'intermunicipal' && !muni) return Alert.alert('Falta el municipio', 'Elige el municipio donde entregamos tu pedido.');
+    if (dtype !== 'intermunicipal' && !barrio) return Alert.alert('Falta tu barrio', 'Elige el barrio de tu dirección para poder entregarte tu pedido.');
+    if (dtype !== 'intermunicipal' && (bloq.barrios || []).some((x: string) => String(x).trim().toLowerCase() === barrio.trim().toLowerCase())) return Alert.alert('Sin domicilio', 'Esta tienda no hace domicilios a tu barrio por ahora.');
     setSending(true);
     try {
       const c = await getPos();
       if (!c) { Alert.alert('No pude ubicarte', 'Activa el GPS, da permiso de ubicación a Cerquita y vuelve a intentar.'); return; }
       const dest = (noAddr && pin) ? pin : c;
-      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null }).select('id').single();
+      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null }).select('id').single();
       if (error) { say(error); return; }
-      setStore(null); setCart({}); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
+      setStore(null); setCart({}); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
       if (pay === 'electronic' && nuevo) payOrder(nuevo.id); else Alert.alert('Pedido enviado', 'El comercio ya lo recibió.');
     } catch (e) { say(e); } finally { setSending(false); }
   }
@@ -198,9 +207,10 @@ export function Cliente({ me, email }: any) {
         {lines.map((l) => <View key={l.id} style={s.row}><Text>{l.qty}x {l.name}</Text><Text>{money(l.price * l.qty)}</Text></View>)}
         {!lines.length && <Text>Aún no has elegido productos.</Text>}
         <View style={[s.row, { marginTop: 6 }]}><Text>Subtotal</Text><Text>{money(subtotal)}</Text></View>
-        <View style={s.row}><Text>Domicilio</Text><Text>{money(lines.length ? fee : 0)}</Text></View>
+        <View style={s.row}><Text>Domicilio{dtype === 'grande' ? ' (carro grande)' : dtype === 'intermunicipal' && muni ? ` (a ${muni.name})` : ''}</Text><Text>{money(lines.length ? feeAct : 0)}</Text></View>
         <View style={[s.row, { marginTop: 4 }]}><Text style={{ fontWeight: '900', color: N }}>Total a pagar</Text><Text style={{ fontWeight: '900', color: G, fontSize: 18 }}>{money(total)}</Text></View>
       </View>
+      <TipoEntrega dtype={dtype} setDtype={setDtype} muni={muni} setMuni={setMuni} rateGrande={rateGrande} munis={munis} />
       <Text style={[s.h, { marginTop: 4 }]}>Método de pago</Text>
       <View style={{ flexDirection: 'row', marginBottom: 6 }}>
         <T onPress={() => setPay('cash')} style={[s.chip2, { paddingVertical: 12, paddingHorizontal: 16 }, pay === 'cash' && { backgroundColor: G, borderColor: G }]}>
@@ -214,9 +224,9 @@ export function Cliente({ me, email }: any) {
         <Text style={{ marginLeft: 8, flex: 1 }}>Mi lugar no tiene dirección (sin nomenclatura)</Text>
       </T>
       <Inp placeholder={noAddr ? 'Cómo llegar (ej: casa azul, frente a la cancha)' : 'Tu dirección de entrega'} value={addr} onChangeText={setAddr} />
-      <T onPress={() => setPickB(true)} style={{ borderWidth: 1, borderColor: barrio ? G : '#CBD6DC', borderRadius: 12, padding: 14, marginBottom: 10, backgroundColor: '#fff' }}>
+      {dtype !== 'intermunicipal' && <T onPress={() => setPickB(true)} style={{ borderWidth: 1, borderColor: barrio ? G : '#CBD6DC', borderRadius: 12, padding: 14, marginBottom: 10, backgroundColor: '#fff' }}>
         <Text style={{ color: barrio ? '#14212B' : '#5B6B77', fontWeight: barrio ? '700' : '400' }}>{barrio ? `Barrio: ${barrio}` : 'Elige tu barrio'}</Text>
-      </T>
+      </T>}
       <BarrioPicker visible={pickB} onClose={() => setPickB(false)} onPick={(b: string) => { setBarrio(b); setPickB(false); }} />
       {noAddr && (
         <View style={{ marginBottom: 10 }}>

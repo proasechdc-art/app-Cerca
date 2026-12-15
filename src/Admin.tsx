@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Alert, Switch, TouchableOpacity as T } from 'react-native';
 import { supabase as sb } from './supabase';
 import { s, G, N, O, AT, money, say, ago, Btn, Btn2, Inp, Stat, Logo, TabBar } from './ui';
+import { AdminEntregas } from './entregas';
 
 const AUD: any = {
   payment_created: 'Pago creado', payment_approved: 'Pago aprobado (Wompi)', payment_declined: 'Pago rechazado', payment_failed: 'Pago fallido',
@@ -239,6 +240,7 @@ export function Admin({ me, email }: any) {
       <Inp keyboardType="number-pad" value={fee} onChangeText={setFee} />
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Los cambios solo aplican a pedidos nuevos. Los anteriores conservan su valor.</Text>
       <Btn t="Guardar tarifas" on={() => sure('Cambiar tarifas', () => run(sb.rpc('set_finance_settings', { p_commission: parseFloat(com), p_fee: parseInt(fee) }), 'Tarifas actualizadas'))} />
+      <AdminEntregas />
       <Text style={[s.h, { marginTop: 24 }]}>Reglas de cancelación</Text>
       <Text style={s.b}>Minutos para que el comercio acepte el pedido</Text>
       <Inp keyboardType="number-pad" value={tAcc} onChangeText={setTAcc} />

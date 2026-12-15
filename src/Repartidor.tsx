@@ -4,6 +4,7 @@ import { View, Text, Switch, ScrollView, Alert, Image, Linking, Modal, TextInput
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
+import { Etiqueta, MunicipiosModal, VEH } from './entregas';
 import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal } from './ui';
 
 export function Repartidor({ me, email }: any) {
@@ -16,17 +17,21 @@ export function Repartidor({ me, email }: any) {
   const [cmsg, setCmsg] = useState('');
   const [vetoOrder, setVetoOrder] = useState<any>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
-  const [cfg, setCfg] = useState<any>({ zones: [], barrios: [], vetos: [] });
+  const [cfg, setCfg] = useState<any>({ zones: [], barrios: [], vetos: [], munis: [], muniIds: [] });
+  const [inter, setInter] = useState(!!me.intermunicipal);
+  const [munOpen, setMunOpen] = useState(false);
+  const veh = me.vehicle_type || 'moto';
   const [bmap, setBmap] = useState<any>({});
   const cargarCfg = useCallback(async () => {
-    const [z, b, v, bm] = await Promise.all([
+    const [z, b, v, bm, cm] = await Promise.all([
       sb.from('courier_zones').select('zone_id').eq('courier_id', me.id),
       sb.from('courier_blocked_barrios').select('barrio').eq('courier_id', me.id),
       sb.from('vetoes').select('id,kind,barrio,zone_id,ends_at,zones(name)').eq('created_by', me.id).is('lifted_at', null).gt('ends_at', new Date().toISOString()),
-      sb.from('barrios').select('name,zone_id').eq('active', true)]);
+      sb.from('barrios').select('name,zone_id').eq('active', true),
+      sb.from('courier_municipios').select('municipio_id,municipios(name)').eq('courier_id', me.id)]);
     const mp: any = {};
     (bm.data || []).forEach((x: any) => { mp[String(x.name).trim().toLowerCase()] = x.zone_id; });
-    setCfg({ zones: (z.data || []).map((x: any) => x.zone_id), barrios: (b.data || []).map((x: any) => x.barrio), vetos: v.data || [] });
+    setCfg({ zones: (z.data || []).map((x: any) => x.zone_id), barrios: (b.data || []).map((x: any) => x.barrio), vetos: v.data || [], munis: (cm.data || []).map((x: any) => x.municipios?.name).filter(Boolean), muniIds: (cm.data || []).map((x: any) => x.municipio_id) });
     setBmap(mp);
   }, [me.id]);
   useEffect(() => { cargarCfg(); }, [cargarCfg]);
@@ -147,7 +152,17 @@ export function Repartidor({ me, email }: any) {
     if (b && cfg.vetos.some((v: any) => (v.kind === 'barrio' && String(v.barrio || '').trim().toLowerCase() === b) || (v.kind === 'zone' && bmap[b] === v.zone_id))) return false;
     return true;
   };
-  const libres = orders.filter((o) => o.status === 'ready' && !o.courier_id && !hidden.includes(o.id)).filter(okZona);
+  // Solo se ofrecen los pedidos que sirven para mi vehículo: grande = carro; intermunicipal = moto o carro con la opción activada;
+  // normal = bicicleta (hasta 3 km) o moto
+  const okVeh = (o: any) => {
+    const dt = o.delivery_type || 'normal';
+    if (dt === 'grande') return veh === 'carro';
+    if (dt === 'intermunicipal') return veh !== 'bicicleta' && inter && cfg.munis.includes(o.dest_municipio);
+    if (veh === 'carro') return false;
+    if (veh === 'bicicleta' && o.stores?.lat != null && o.dest_lat != null) return km({ latitude: o.stores.lat, longitude: o.stores.lng }, { latitude: o.dest_lat, longitude: o.dest_lng }) <= 3;
+    return true;
+  };
+  const libres = orders.filter((o) => o.status === 'ready' && !o.courier_id && !hidden.includes(o.id)).filter(okZona).filter(okVeh);
   const avail = libres.filter(saldoOk);
   const bloqueados = libres.length - avail.length;
   const entregas = orders.filter((o) => o.courier_id === me.id && o.status === 'delivered');
@@ -247,12 +262,19 @@ export function Repartidor({ me, email }: any) {
           <Text numberOfLines={2} style={{ color: '#5B6B77', marginVertical: 4 }}>{cfg.zones.length ? `${cfg.zones.length} zona(s) activa(s)` : 'Recibes pedidos de todas las zonas'}{cfg.barrios.length ? ` · ${cfg.barrios.length} barrio(s) que no cubres` : ''}</Text>
           <Btn t="Cambiar mi zona y barrios" c="#5B6B77" on={() => setCfgOpen(true)} />
         </View>
+        <View style={[s.card, { marginBottom: 10 }]}>
+          <Text style={{ fontWeight: '800' }}>Mi vehículo: {VEH[veh] || veh}</Text>
+          <Text style={{ color: '#5B6B77', marginVertical: 4 }}>{veh === 'bicicleta' ? 'Recibes pedidos normales a menos de 3 km.' : veh === 'carro' ? 'Recibes pedidos de entrega grande.' : 'Recibes pedidos normales.'}{veh !== 'bicicleta' ? (inter ? ` · Entre municipios: ${cfg.munis.length} municipio(s)` : ' · Entre municipios: desactivado') : ''}</Text>
+          {veh !== 'bicicleta' && <Btn t="Domicilios entre municipios" c="#6C4BD6" on={() => setMunOpen(true)} />}
+        </View>
+        <MunicipiosModal visible={munOpen} inter={inter} sel={cfg.muniIds} onClose={() => setMunOpen(false)} onSaved={(on: boolean) => { setInter(on); cargarCfg(); }} />
       {cash > 0 && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginBottom: 10 }}><Text style={{ color: '#E65100', fontWeight: '800' }}>Efectivo pendiente por entregar: {money(cash)}</Text></View>}
       {!online && <Text style={{ marginVertical: 12, textAlign: 'center' }}>Estás desconectado. Activa "En línea" arriba para recibir pedidos.</Text>}
       {online && !pos && <Text style={{ marginVertical: 8 }}>Buscando tu ubicación…</Text>}
       {active && (
         <View style={s.card}>
           <View style={s.row}><Text style={s.h}>Entrega en curso</Text><View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(active.courier_earnings || 0)}</Text><Text style={s.small}>Tu ganancia</Text></View></View>
+          <Etiqueta o={active} />
           <View style={s.rowc}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>1. Recoge en: {active.stores?.name} — {active.stores?.address}</Text></View>
           <View style={[s.rowc, { marginVertical: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>2. Entrega en: {active.address}</Text></View>
           {active.payment_method === 'cash' && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 10, padding: 10, marginVertical: 6 }}><Text style={{ fontWeight: '800', color: '#E65100' }}>Cobra {money(active.total)} en efectivo al cliente</Text></View>}
@@ -284,6 +306,7 @@ export function Repartidor({ me, email }: any) {
               <View style={s.rowc}><View style={[s.avatarS, { backgroundColor: O }]}><Ico n="silverware-fork-knife" c="#fff" z={20} /></View><Text style={[s.b, { marginLeft: 10, marginBottom: 0 }]}>Pedido {shortId(o.id)}</Text></View>
               <View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(o.courier_earnings || 0)}</Text><Text style={s.small}>Ganas</Text></View>
             </View>
+            <Etiqueta o={o} />
             <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.address}</Text></View>
             <View style={[s.rowc, { marginTop: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.address}</Text></View>
             <Text style={{ color: '#666', marginTop: 4 }}>{o.payment_method === 'cash' ? `Cobrar al cliente: ${money(o.total)} en efectivo` : 'Pago electrónico: no cobras al cliente'}{pos && o.stores?.lat != null ? ` · ${km(pos, { latitude: o.stores.lat, longitude: o.stores.lng }).toFixed(1)} km al comercio` : ''}</Text>
