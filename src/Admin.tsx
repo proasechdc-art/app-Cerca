@@ -104,7 +104,7 @@ export function Admin({ me, email }: any) {
       <View style={[s.card, { backgroundColor: '#F0FBF5', marginBottom: 10 }]}>
         <Text style={{ fontWeight: '800' }}>Pagos de "Reclamar dinero"</Text>
         <Text style={{ color: '#5B6B77', marginVertical: 4 }}>Las solicitudes de comercios y repartidores se aprueban y pagan en la página de pagos.</Text>
-        <Btn t="Abrir página de pagos" on={() => abrirWeb('admin-pagos.html')} />
+        <Btn t="Abrir pagos y emergencias" on={() => abrirWeb('admin-pagos.html')} />
       </View>
       <Text style={s.h}>Pendiente por liquidar</Text>
       {!pend.length && <Text>No hay movimientos pendientes.</Text>}
@@ -129,7 +129,7 @@ export function Admin({ me, email }: any) {
       <View style={[s.card, { backgroundColor: '#F0FBF5', marginBottom: 10 }]}>
         <Text style={{ fontWeight: '800' }}>Pagos de "Reclamar dinero"</Text>
         <Text style={{ color: '#5B6B77', marginVertical: 4 }}>Las solicitudes de comercios y repartidores se aprueban y pagan en la página de pagos.</Text>
-        <Btn t="Abrir página de pagos" on={() => abrirWeb('admin-pagos.html')} />
+        <Btn t="Abrir pagos y emergencias" on={() => abrirWeb('admin-pagos.html')} />
       </View>
       <Text style={s.h}>Liquidaciones</Text>
       <Inp placeholder="Referencia del pago (comprobante, opcional)" value={ref} onChangeText={setRef} />

@@ -5,6 +5,7 @@ import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, cat
 import { imprimirRecibo } from './recibo';
 import { PromosCard } from './promos';
 import { DineroCard } from './dinero';
+import { BotonPanico } from './panico';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -244,5 +245,5 @@ export function Comercio({ me, email }: any) {
       </ScrollView>
     );
   } else body = <Perfil me={me} email={email} />;
-  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={MT} tab={tab} go={setTab} /></View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={MT} tab={tab} go={setTab} />{!!store && <BotonPanico />}</View>;
 }
