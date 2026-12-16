@@ -3,9 +3,9 @@ import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { supabase as sb } from './supabase';
 
-// Con la app abierta ya avisa y suena la propia app (ui.tsx), así que aquí no se duplica el aviso.
+// Con la app abierta también se muestra el aviso y SUENA (antes quedaba en silencio si la app estaba abierta).
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: false, shouldShowList: false }),
+  handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
 });
 
 // Pide permiso de notificaciones y guarda el "token" de este teléfono en Supabase para poder avisarle.
@@ -17,6 +17,14 @@ export async function registrarPush() {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 300, 150, 300],
         sound: 'default',
+      });
+      // Canal para avisos que no se deben perder: pedido nuevo del comercio y domicilio listo para el repartidor.
+      await Notifications.setNotificationChannelAsync('ofertas', {
+        name: 'Pedidos nuevos y domicilios por aceptar',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 500, 250, 500, 250, 500],
+        sound: 'alerta.wav',
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       });
     }
     let { status } = await Notifications.getPermissionsAsync();

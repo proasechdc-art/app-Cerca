@@ -367,6 +367,11 @@ export function Cliente({ me, email }: any) {
           <Text style={{ color: '#888', fontSize: 11 }}>{shortId(o.id)} · {ago(o.created_at)}</Text>
           <Text style={{ color: '#666', fontSize: 12 }}>Subtotal {money(o.subtotal ?? o.total)} + Domicilio {money(o.delivery_fee || 0)} · {o.payment_method === 'cash' ? 'Efectivo' : 'Pago electrónico'}</Text>
           <Track st={o.status} />
+          {o.status === 'on_way' && !!o.arrived_at && (
+            <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginTop: 8 }}>
+              <Text style={{ fontWeight: '900', color: '#E65100', fontSize: 16 }}>Tu repartidor llegó</Text>
+              <Text style={{ color: '#5B6B77', fontSize: 13 }}>Llegó a las {new Date(o.arrived_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}. Ten listo tu código.</Text>
+            </View>)}
           {o.status === 'on_way' && <CodigoEntrega id={o.id} />}
           {o.status === 'awaiting_payment' && <><Text style={{ color: '#E65100', fontWeight: '700', marginBottom: 4 }}>Esperando la confirmación de tu pago</Text><Btn t="Pagar ahora" on={() => payOrder(o.id)} /></>}
           {o.status === 'cancelled' && <Text style={{ color: '#D32F2F', fontWeight: '700' }}>Pedido cancelado{o.cancel_reason ? `: ${o.cancel_reason}` : ''}</Text>}

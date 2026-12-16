@@ -6,6 +6,7 @@ import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
 import { Etiqueta, MunicipiosModal, VEH } from './entregas';
 import { DineroCard } from './dinero';
+import { AlarmaOferta } from './alarma';
 import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal } from './ui';
 
 export function Repartidor({ me, email }: any) {
@@ -120,6 +121,12 @@ export function Repartidor({ me, email }: any) {
       .eq('id', id).is('courier_id', null).eq('status', 'ready').select();
     if (error) return say(error);
     if (!data?.length) Alert.alert('Ya no está disponible', 'Otro repartidor lo tomó.');
+    reload();
+  }
+  async function yaLlegue() {
+    if (!active) return;
+    const { error } = await sb.rpc('courier_arrived', { p_order: active.id });
+    if (error) return say(error);
     reload();
   }
   async function verFoto(path: string) {
@@ -275,7 +282,7 @@ export function Repartidor({ me, email }: any) {
       {online && !pos && <Text style={{ marginVertical: 8 }}>Buscando tu ubicación…</Text>}
       {active && (
         <View style={s.card}>
-          <View style={s.row}><Text style={s.h}>Entrega en curso</Text><View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(active.courier_earnings || 0)}</Text><Text style={s.small}>Tu ganancia</Text></View></View>
+          <View style={s.row}><Text style={s.h}>Entrega en curso</Text><View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(active.courier_earnings || 0)}</Text><Text style={s.small}>Tu ganancia</Text>{!!active.courier_commission_amount && <Text style={{ color: '#888', fontSize: 11 }}>Domicilio {money(active.delivery_fee || 0)} − comisión Cerquita {money(active.courier_commission_amount)}</Text>}</View></View>
           <Etiqueta o={active} />
           <View style={s.rowc}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>1. Recoge en: {active.stores?.name} — {active.stores?.address}</Text></View>
           <View style={[s.rowc, { marginVertical: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>2. Entrega en: {active.address}</Text></View>
@@ -284,6 +291,9 @@ export function Repartidor({ me, email }: any) {
           {active.dest_lat != null && <Btn t="Ir al cliente (Google Maps)" c="#1E6BFF" on={() => abrirMapa(active.dest_lat, active.dest_lng)} />}
           {!!active.dest_photo_path && <Btn t="Ver foto del lugar" c="#6C4BD6" on={() => verFoto(active.dest_photo_path)} />}
           {!!fotoLugar && <View><Image source={{ uri: fotoLugar }} style={{ width: '100%', height: 220, borderRadius: 12, marginTop: 8 }} /><Btn t="Cerrar foto" c="#7A8A94" on={() => setFotoLugar(null)} /></View>}
+          {active.arrived_at
+            ? <View style={{ backgroundColor: '#FFF3E0', borderRadius: 10, padding: 10, marginVertical: 6 }}><Text style={{ fontWeight: '800', color: '#E65100' }}>Llegaste a las {new Date(active.arrived_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}. El cliente ya fue avisado.</Text></View>
+            : <Btn t="Ya llegué al destino" c={O} on={yaLlegue} />}
           <Btn t="Marcar como entregado" on={() => { setCodigo(''); setCmsg(''); setPedirCodigo(true); }} />
           <Modal visible={pedirCodigo} transparent animationType="fade" onRequestClose={() => setPedirCodigo(false)}>
             <View style={{ flex: 1, backgroundColor: '#000A', justifyContent: 'center', padding: 24 }}>
@@ -306,7 +316,7 @@ export function Repartidor({ me, email }: any) {
           <View key={o.id} style={s.card}>
             <View style={s.row}>
               <View style={s.rowc}><View style={[s.avatarS, { backgroundColor: O }]}><Ico n="silverware-fork-knife" c="#fff" z={20} /></View><Text style={[s.b, { marginLeft: 10, marginBottom: 0 }]}>Pedido {shortId(o.id)}</Text></View>
-              <View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(o.courier_earnings || 0)}</Text><Text style={s.small}>Ganas</Text></View>
+              <View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(o.courier_earnings || 0)}</Text><Text style={s.small}>Ganas</Text>{!!o.courier_commission_amount && <Text style={{ color: '#888', fontSize: 11 }}>Domicilio {money(o.delivery_fee || 0)} − comisión Cerquita {money(o.courier_commission_amount)}</Text>}</View>
             </View>
             <Etiqueta o={o} />
             <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.address}</Text></View>
@@ -330,6 +340,12 @@ export function Repartidor({ me, email }: any) {
         <View style={s.pill}><Switch value={online} onValueChange={setOnline} trackColor={{ true: G }} /><Text style={{ fontWeight: '700' }}>{online ? 'En línea' : 'Desconectado'}</Text></View>
       </View>
       <View style={{ flex: 1 }}>{body}</View>
+      <AlarmaOferta
+        oferta={online && !active ? avail[0] || null : null}
+        km={pos && avail[0]?.stores?.lat != null ? km(pos, { latitude: avail[0].stores.lat, longitude: avail[0].stores.lng }) : null}
+        onAceptar={() => accept(avail[0].id)}
+        onRechazar={() => setHidden([...hidden, avail[0].id])}
+      />
       <TabBar tabs={RT} tab={tab} go={setTab} />
     </View>
   );

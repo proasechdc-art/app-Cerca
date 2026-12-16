@@ -19,6 +19,7 @@ export function Admin({ me, email }: any) {
   const [setts, setSetts] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [com, setCom] = useState('');
+  const [ccom, setCcom] = useState('');
   const [fee, setFee] = useState('');
   const [tAcc, setTAcc] = useState('');
   const [tPay, setTPay] = useState('');
@@ -73,7 +74,7 @@ export function Admin({ me, email }: any) {
     setSum(a.data); setPend(b.data || []); setSetts(c.data || []); setLogs(d.data || []);
     sb.rpc('admin_refunds').then(({ data }) => setRefs(data || []));
     if (e.data) {
-      setCom(String(e.data.commission_pct)); setFee(String(e.data.courier_fee));
+      setCom(String(e.data.commission_pct)); setFee(String(e.data.courier_fee)); setCcom(String(e.data.courier_commission_pct ?? 0));
       setTAcc(String(e.data.accept_timeout_minutes)); setTPay(String(e.data.payment_timeout_minutes)); setTCou(String(e.data.courier_timeout_minutes));
       setTGra(String(e.data.cancel_grace_minutes)); setTAfter(!!e.data.client_cancel_after_accept);
     }
@@ -248,8 +249,10 @@ export function Admin({ me, email }: any) {
       <Inp keyboardType="decimal-pad" value={com} onChangeText={setCom} />
       <Text style={s.b}>Valor del domicilio (pesos)</Text>
       <Inp keyboardType="number-pad" value={fee} onChangeText={setFee} />
+      <Text style={s.b}>Comisión al repartidor (% del domicilio)</Text>
+      <Inp keyboardType="decimal-pad" value={ccom} onChangeText={setCcom} />
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Los cambios solo aplican a pedidos nuevos. Los anteriores conservan su valor.</Text>
-      <Btn t="Guardar tarifas" on={() => sure('Cambiar tarifas', () => run(sb.rpc('set_finance_settings', { p_commission: parseFloat(com), p_fee: parseInt(fee) }), 'Tarifas actualizadas'))} />
+      <Btn t="Guardar tarifas" on={() => sure('Cambiar tarifas', () => run(sb.rpc('set_finance_settings', { p_commission: parseFloat(com), p_fee: parseInt(fee), p_courier_commission: parseFloat(ccom) }), 'Tarifas actualizadas'))} />
       <AdminEntregas />
       <Text style={[s.h, { marginTop: 24 }]}>Reglas de cancelación</Text>
       <Text style={s.b}>Minutos para que el comercio acepte el pedido</Text>

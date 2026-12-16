@@ -13,7 +13,7 @@ const fdt = (iso?: string) => (iso ? new Date(iso).toLocaleString('es-CO', { tim
 const cuentaTxt = (a: any) => (a ? (a.kind === 'banco' ? `${a.bank_name || 'Banco'} ${a.account_type || ''}` : a.kind === 'nequi' ? 'Nequi' : 'Daviplata') + ' ****' + String(a.account_number || '').slice(-4) : '—');
 const KINDS: any[] = [['nequi', 'Nequi'], ['daviplata', 'Daviplata'], ['banco', 'Banco']];
 
-export function DineroCard({ me, esRepartidor, nombre }: { me: any; esRepartidor?: boolean; nombre?: string }) {
+export function DineroCard({ me, esRepartidor, nombre, storeId }: { me: any; esRepartidor?: boolean; nombre?: string; storeId?: string }) {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -24,20 +24,29 @@ export function DineroCard({ me, esRepartidor, nombre }: { me: any; esRepartidor
       <Text style={{ fontWeight: '800', fontSize: 15 }}>Mi dinero{n ? `  ·  ${n} pago${n === 1 ? '' : 's'} por confirmar` : ''}</Text>
       <Text style={{ color: '#5B6B77', marginVertical: 4 }}>Reclama lo que ya ganaste, registra tu cuenta de cobro y guarda tus recibos.</Text>
       <Btn t="Abrir Mi dinero" on={() => setOpen(true)} />
-      {open && <DineroModal me={me} esRepartidor={esRepartidor} nombre={nombre} onClose={() => setOpen(false)} />}
+      {open && <DineroModal me={me} esRepartidor={esRepartidor} nombre={nombre} storeId={storeId} onClose={() => setOpen(false)} />}
     </View>
   );
 }
 
-function DineroModal({ me, esRepartidor, nombre, onClose }: any) {
+function DineroModal({ me, esRepartidor, nombre, storeId, onClose }: any) {
   const [d, setD] = useState<any>(null);
+  const [efec, setEfec] = useState<any[]>([]);
   const [form, setForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const { data, error } = await sb.rpc('my_payouts');
     if (error) return say(error);
     setD(data);
-  }, []);
+    if (storeId) {
+      const [{ data: os }, { data: le }] = await Promise.all([
+        sb.from('orders').select('id,created_at,delivered_at,total,delivery_fee').eq('store_id', storeId).eq('status', 'delivered').eq('payment_method', 'cash').not('courier_id', 'is', null).order('created_at', { ascending: false }).limit(60),
+        sb.from('ledger_entries').select('order_id').eq('kind', 'merchant_cash_received'),
+      ]);
+      const hechos = new Set((le || []).map((x: any) => x.order_id));
+      setEfec((os || []).filter((o: any) => !hechos.has(o.id) && o.total - o.delivery_fee > 0));
+    }
+  }, [storeId]);
   useEffect(() => { load(); }, [load]);
 
   const pagos: any[] = d?.pagos || [];
@@ -61,6 +70,10 @@ function DineroModal({ me, esRepartidor, nombre, onClose }: any) {
     if (error || !data?.signedUrl) return say(error || 'No pude abrir el archivo');
     Linking.openURL(data.signedUrl);
   };
+  const recibiEfectivo = (o: any) => Alert.alert('Efectivo recibido', `¿El repartidor te entregó ${money(o.total - o.delivery_fee)} en efectivo?\nCerquita descontará su comisión de lo que te debe.`, [
+    { text: 'No', style: 'cancel' },
+    { text: 'Sí, lo recibí', onPress: async () => { const { error } = await sb.rpc('confirm_cash_to_merchant', { p_order: o.id }); if (error) return say(error); load(); } },
+  ]);
   const confirmar = async (id: string) => { const { error } = await sb.rpc('confirm_payout_received', { p_req: id }); if (error) return say(error); load(); };
   const recibo = async (p: any) => {
     const a = p.account || {};
@@ -97,6 +110,16 @@ function DineroModal({ me, esRepartidor, nombre, onClose }: any) {
               <View style={{ height: 8 }} />
               <Btn t={c ? 'Cambiar cuenta' : 'Registrar cuenta'} on={() => setForm(true)} c={c ? '#5B6B77' : G} />
             </View>
+            {!!efec.length && (
+              <View style={s.card}>
+                <Text style={s.h}>Efectivo recibido de repartidores</Text>
+                <Text style={{ color: '#5B6B77', fontSize: 12, marginBottom: 6 }}>Si el repartidor te entregó en mano el dinero de una venta en efectivo, confírmalo. Ese efectivo ya no se te pagará otra vez.</Text>
+                {efec.map((o) => (
+                  <View key={o.id} style={[s.row, { marginBottom: 6 }]}>
+                    <Text style={{ flex: 1 }}>#{o.id.slice(0, 4).toUpperCase()} · {fdt(o.delivered_at || o.created_at)} · <Text style={{ fontWeight: '800' }}>{money(o.total - o.delivery_fee)}</Text></Text>
+                    <T onPress={() => recibiEfectivo(o)} style={[s.chip2, { backgroundColor: G, borderColor: G }]}><Text style={{ fontWeight: '800', color: '#fff' }}>Recibí</Text></T>
+                  </View>))}
+              </View>)}
             <Text style={s.h}>Mis pagos</Text>
             {!pagos.length && <Text style={{ color: '#6B7A85' }}>Todavía no tienes pagos.</Text>}
             {pagos.map((p) => (

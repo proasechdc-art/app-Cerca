@@ -37,9 +37,13 @@
         "expo-notifications",
         {
           "color": "#1DB954",
-          "defaultChannel": "pedidos"
+          "defaultChannel": "pedidos",
+          "sounds": [
+            "./assets/alerta.wav"
+          ]
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "extra": {
       "eas": {
