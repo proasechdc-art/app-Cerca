@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Alert, Switch, TouchableOpacity as T } from 'react-native';
 import { supabase as sb } from './supabase';
-import { s, G, N, O, AT, money, say, ago, Btn, Btn2, Inp, Stat, Logo, TabBar } from './ui';
+import { s, G, N, O, AT, abrirWeb, money, say, ago, Btn, Btn2, Inp, Stat, Logo, TabBar } from './ui';
 import { AdminEntregas } from './entregas';
 
 const AUD: any = {
@@ -100,6 +100,11 @@ export function Admin({ me, email }: any) {
   );
   else if (tab === 'liquidar') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
+      <View style={[s.card, { backgroundColor: '#F0FBF5', marginBottom: 10 }]}>
+        <Text style={{ fontWeight: '800' }}>Pagos de "Reclamar dinero"</Text>
+        <Text style={{ color: '#5B6B77', marginVertical: 4 }}>Las solicitudes de comercios y repartidores se aprueban y pagan en la página de pagos.</Text>
+        <Btn t="Abrir página de pagos" on={() => abrirWeb('admin-pagos.html')} />
+      </View>
       <Text style={s.h}>Pendiente por liquidar</Text>
       {!pend.length && <Text>No hay movimientos pendientes.</Text>}
       {pend.map((p) => {
@@ -120,6 +125,11 @@ export function Admin({ me, email }: any) {
   );
   else if (tab === 'liquidaciones') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+      <View style={[s.card, { backgroundColor: '#F0FBF5', marginBottom: 10 }]}>
+        <Text style={{ fontWeight: '800' }}>Pagos de "Reclamar dinero"</Text>
+        <Text style={{ color: '#5B6B77', marginVertical: 4 }}>Las solicitudes de comercios y repartidores se aprueban y pagan en la página de pagos.</Text>
+        <Btn t="Abrir página de pagos" on={() => abrirWeb('admin-pagos.html')} />
+      </View>
       <Text style={s.h}>Liquidaciones</Text>
       <Inp placeholder="Referencia del pago (comprobante, opcional)" value={ref} onChangeText={setRef} />
       {!!refs.filter((r) => r.status === 'PENDING').length && <Text style={[s.h, { marginTop: 4 }]}>Reembolsos pendientes</Text>}

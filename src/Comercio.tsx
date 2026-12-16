@@ -4,6 +4,7 @@ import { supabase as sb } from './supabase';
 import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2, VetoModal, ConfigComercioModal } from './ui';
 import { imprimirRecibo } from './recibo';
 import { PromosCard } from './promos';
+import { DineroCard } from './dinero';
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -232,6 +233,7 @@ export function Comercio({ me, email }: any) {
           <Text style={s.b}>Pendiente por liquidar</Text>
           <Text style={{ fontSize: 24, fontWeight: '900', color: O }}>{money(bal?.merchant_pending || 0)}</Text>
         </View>
+        <DineroCard me={me} nombre={store?.name} />
         <Text style={[s.h, { marginTop: 8 }]}>Mis liquidaciones</Text>
         {!liqs.length && <Text>Aún no tienes liquidaciones.</Text>}
         {liqs.map((l) => (

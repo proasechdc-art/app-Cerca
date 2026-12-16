@@ -5,6 +5,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { supabase as sb } from './supabase';
 import { Etiqueta, MunicipiosModal, VEH } from './entregas';
+import { DineroCard } from './dinero';
 import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal } from './ui';
 
 export function Repartidor({ me, email }: any) {
@@ -219,6 +220,7 @@ export function Repartidor({ me, email }: any) {
           <View style={{ flex: 1 }}><Text style={s.b}>{KL[m.kind] || m.kind}</Text><Text style={{ color: '#888', fontSize: 11 }}>{ago(m.created_at)}</Text></View>
           <Text style={{ fontWeight: '900', color: m.kind === 'courier_earning' ? G : O }}>{m.kind === 'courier_earning' ? '+' : '-'} {mm(Math.abs(m.amount))}</Text>
         </View>))}
+      <DineroCard me={me} esRepartidor nombre={me?.name} />
       <Text style={[s.h, { marginTop: 8 }]}>Mis liquidaciones</Text>
       {!liqs.length && <Text>Aún no tienes liquidaciones.</Text>}
       {liqs.map((l) => (
