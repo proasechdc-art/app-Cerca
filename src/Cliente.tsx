@@ -40,6 +40,8 @@ export function Cliente({ me, email }: any) {
   const [pay, setPay] = useState('cash');
   const [noAddr, setNoAddr] = useState(false);
   const [pin, setPin] = useState<any>(null);
+  const [myPos, setMyPos] = useState<any>(null);
+  const [quote, setQuote] = useState<any>(null);
   const [lugarFoto, setLugarFoto] = useState<any>(null);
   const [masOpen, setMasOpen] = useState(false);
 
@@ -63,6 +65,7 @@ export function Cliente({ me, email }: any) {
   useEffect(() => {
     (async () => {
       const c = await getPos(); if (!c) return;
+      setMyPos(c);
       try {
         const r = await Location.reverseGeocodeAsync(c); const a: any = r[0];
         const t = a ? ([a.street, a.streetNumber].filter(Boolean).join(' ') || a.name || '') : '';
@@ -90,7 +93,15 @@ export function Cliente({ me, email }: any) {
   const setQty = (id: string, d: number) => setCart({ ...cart, [id]: Math.max(0, (cart[id] || 0) + d) });
   const lines = prods.filter((p) => cart[p.id] > 0).map((p) => ({ id: p.id, name: p.name, price: p.price, qty: cart[p.id] }));
   const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
-  const feeAct = dtype === 'grande' ? (rateGrande ?? fee) : dtype === 'intermunicipal' ? (muni?.fee || 0) : fee;
+  const posQ = (noAddr && pin) ? pin : myPos;
+  const refrescarTarifa = useCallback(async () => {
+    if (!store?.id || (dtype === 'intermunicipal' && !muni)) { setQuote(null); return null; }
+    const { data, error } = await sb.rpc('delivery_quote', { p_store: store.id, p_lat: posQ?.latitude ?? null, p_lng: posQ?.longitude ?? null, p_type: dtype, p_muni: dtype === 'intermunicipal' ? muni.name : null });
+    const q = (!error && data && data.fee != null) ? data : null;
+    setQuote(q); return q;
+  }, [store?.id, dtype, muni?.name, posQ?.latitude, posQ?.longitude]);
+  useEffect(() => { refrescarTarifa(); }, [refrescarTarifa]);
+  const feeAct = quote?.fee != null ? quote.fee : (dtype === 'grande' ? (rateGrande ?? fee) : dtype === 'intermunicipal' ? (muni?.fee || 0) : fee);
   const cpOk = !!cp && cp.sub === subtotal && lines.length > 0;
   const descuento = cpOk ? Math.min(cp.discount, subtotal) : 0;
   const total = subtotal + (lines.length ? feeAct : 0) - descuento;
@@ -123,9 +134,15 @@ export function Cliente({ me, email }: any) {
     try {
       const c = await getPos();
       if (!c) { Alert.alert('No pude ubicarte', 'Activa el GPS, da permiso de ubicación a Cerquita y vuelve a intentar.'); return; }
-      const dest = (noAddr && pin) ? pin : c;
-      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cpOk ? cp.code : null }).select('id').single();
-      if (error) { say(error); return; }
+      const dest = (noAddr && pin) ? pin : (myPos || c);
+      const qv = await refrescarTarifa();
+      if (quote?.fee != null && qv?.fee != null && qv.fee !== quote.fee) { Alert.alert('El precio del domicilio cambió', `Ahora el domicilio cuesta ${money(qv.fee)}. Revisa el resumen y vuelve a tocar Hacer pedido si estás de acuerdo.`); return; }
+      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, expected_fee: qv?.fee ?? null, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cpOk ? cp.code : null }).select('id').single();
+      if (error) {
+        const m = String((error as any).message || '').match(/PRECIO_CAMBIO:(\d+)/);
+        if (m) { await refrescarTarifa(); Alert.alert('El precio del domicilio cambió', `Ahora el domicilio cuesta ${money(parseInt(m[1], 10))}. Revisa el resumen y vuelve a tocar Hacer pedido si estás de acuerdo.`); return; }
+        say(error); return;
+      }
       setStore(null); setCart({}); setCp(null); setCpIn(''); setCpMsg(''); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
       if (pay === 'electronic' && nuevo) payOrder(nuevo.id); else Alert.alert('Pedido enviado', 'El comercio ya lo recibió.');
     } catch (e) { say(e); } finally { setSending(false); }
@@ -219,6 +236,19 @@ export function Cliente({ me, email }: any) {
         {!lines.length && <Text>Aún no has elegido productos.</Text>}
         <View style={[s.row, { marginTop: 6 }]}><Text>Subtotal</Text><Text>{money(subtotal)}</Text></View>
         <View style={s.row}><Text>Domicilio{dtype === 'grande' ? ' (carro grande)' : dtype === 'intermunicipal' && muni ? ` (a ${muni.name})` : ''}</Text><Text>{money(lines.length ? feeAct : 0)}</Text></View>
+        {!!lines.length && quote?.type === 'normal' && (
+          <View style={{ paddingLeft: 12, marginBottom: 2 }}>
+            {quote.km != null && <Text style={{ color: '#667', fontSize: 12 }}>Distancia aproximada: {String(quote.km).replace('.', ',')} km</Text>}
+            {quote.base != null && <View style={s.row}><Text style={{ color: '#667', fontSize: 12 }}>Tarifa base</Text><Text style={{ color: '#667', fontSize: 12 }}>{money(quote.base)}</Text></View>}
+            {quote.distance > 0 && <View style={s.row}><Text style={{ color: '#667', fontSize: 12 }}>Distancia</Text><Text style={{ color: '#667', fontSize: 12 }}>{money(quote.distance)}</Text></View>}
+            {quote.night > 0 && <View style={s.row}><Text style={{ color: '#B45309', fontSize: 12 }}>Recargo nocturno</Text><Text style={{ color: '#B45309', fontSize: 12 }}>+{money(quote.night)}</Text></View>}
+            {quote.peak > 0 && <View style={s.row}><Text style={{ color: '#B45309', fontSize: 12 }}>Hora de mucha demanda</Text><Text style={{ color: '#B45309', fontSize: 12 }}>+{money(quote.peak)}</Text></View>}
+            {quote.holiday > 0 && <View style={s.row}><Text style={{ color: '#B45309', fontSize: 12 }}>Domingo / festivo</Text><Text style={{ color: '#B45309', fontSize: 12 }}>+{money(quote.holiday)}</Text></View>}
+            {quote.rain > 0 && <View style={s.row}><Text style={{ color: '#B45309', fontSize: 12 }}>Lluvia fuerte</Text><Text style={{ color: '#B45309', fontSize: 12 }}>+{money(quote.rain)}</Text></View>}
+            {quote.capped && <View style={s.row}><Text style={{ color: '#0E7AC4', fontSize: 12 }}>Tope máximo de recargos</Text><Text style={{ color: '#0E7AC4', fontSize: 12 }}>-{money(quote.night + quote.peak + quote.holiday + quote.rain - quote.surcharge)}</Text></View>}
+            {quote.surcharge > 0 && <Text style={{ color: '#667', fontSize: 11, marginTop: 2 }}>Los recargos van para el repartidor.</Text>}
+          </View>
+        )}
         {descuento > 0 && <View style={s.row}><Text style={{ color: '#B45309' }}>Descuento ({cp.code})</Text><Text style={{ color: '#B45309' }}>-{money(descuento)}</Text></View>}
         <View style={[s.row, { marginTop: 4 }]}><Text style={{ fontWeight: '900', color: N }}>Total a pagar</Text><Text style={{ fontWeight: '900', color: G, fontSize: 18 }}>{money(total)}</Text></View>
       </View>

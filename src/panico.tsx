@@ -72,6 +72,12 @@ export function BotonPanico() {
         <Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>SOS</Text>
         {prog > 0 && <Text style={{ color: '#fff', fontSize: 10 }}>{Math.ceil((1 - prog) * 3)}</Text>}
       </T>
+      {prog > 0 && (
+        <View pointerEvents="none" style={{ position: 'absolute', right: 14, bottom: 164, backgroundColor: '#C62828', borderRadius: 18, paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center', elevation: 8 }}>
+          <Text style={{ color: '#fff', fontSize: 40, fontWeight: '900', lineHeight: 44 }}>{Math.ceil((1 - prog) * 3)}</Text>
+          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>Sigue apretando…</Text>
+        </View>
+      )}
       <Modal visible={!!alerta} animationType="fade" onRequestClose={() => {}}>
         <View style={{ flex: 1, backgroundColor: '#B71C1C', padding: 24, justifyContent: 'center' }}>
           <Text style={{ color: '#fff', fontSize: 30, fontWeight: '900', textAlign: 'center' }}>EMERGENCIA</Text>
