@@ -27,6 +27,10 @@ export function Admin({ me, email }: any) {
   const [tGra, setTGra] = useState('');
   const [tAfter, setTAfter] = useState(false);
   const [ref, setRef] = useState('');
+  const [cAct, setCAct] = useState('');
+  const [cMail, setCMail] = useState('');
+  const [cN1, setCN1] = useState('');
+  const [cN2, setCN2] = useState('');
   const [claims, setClaims] = useState<any[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [cAmt, setCAmt] = useState('');
@@ -81,6 +85,30 @@ export function Admin({ me, email }: any) {
   }, []);
   useEffect(() => { load(); sb.rpc('admin_claims').then(({ data }) => setClaims(data || [])); if (tab === 'cupones') loadCupones(); }, [tab]);
   const run = async (p: any, ok: string) => { const { error } = await p; if (error) say(error); else Alert.alert('Listo', ok); load(); };
+  const reauth = async () => {
+    if (!cAct) { Alert.alert('Falta la contraseña actual', 'Escríbela para poder hacer el cambio.'); return false; }
+    const { error } = await sb.auth.signInWithPassword({ email, password: cAct });
+    if (error) { Alert.alert('Contraseña actual incorrecta', 'Revísala e intenta de nuevo.'); return false; }
+    return true;
+  };
+  const cambiarCorreo = async () => {
+    const n = cMail.trim();
+    if (!/^\S+@\S+\.\S+$/.test(n)) return Alert.alert('Correo no válido', 'Escribe el correo nuevo completo.');
+    if (!cAct) return Alert.alert('Falta la contraseña actual', 'Escríbela para poder hacer el cambio.');
+    const { error } = await sb.rpc('admin_change_my_email', { p_password: cAct, p_new: n });
+    if (error) return say(error);
+    setCAct(''); setCMail('');
+    Alert.alert('Correo cambiado', `Ahora entra con ${n} y tu contraseña.`, [{ text: 'OK', onPress: () => { sb.auth.signOut(); } }]);
+  };
+  const cambiarClave = async () => {
+    if (cN1.length < 8) return Alert.alert('Contraseña muy corta', 'Debe tener al menos 8 caracteres.');
+    if (cN1 !== cN2) return Alert.alert('No coinciden', 'Las dos contraseñas nuevas deben ser iguales.');
+    if (!(await reauth())) return;
+    const { error } = await sb.auth.updateUser({ password: cN1 });
+    if (error) return say(error);
+    setCAct(''); setCN1(''); setCN2('');
+    Alert.alert('Listo', 'Tu contraseña fue cambiada. Entra de nuevo con la contraseña nueva.', [{ text: 'OK', onPress: () => { sb.auth.signOut(); } }]);
+  };
   const sure = (t: string, f: () => void) => Alert.alert(t, '¿Confirmas?', [{ text: 'No' }, { text: 'Sí', onPress: f }]);
   const who = (x: any) => x.name?.trim() || x.email;
   let body: any;
@@ -271,6 +299,16 @@ export function Admin({ me, email }: any) {
       <Btn t="Guardar reglas de cancelación" on={() => sure('Cambiar las reglas de cancelación', () => run(sb.rpc('set_cancel_settings', { p_accept: parseInt(tAcc), p_payment: parseInt(tPay), p_courier: parseInt(tCou), p_grace: parseInt(tGra) || 0, p_after: tAfter }), 'Reglas actualizadas'))} />
       <Text style={[s.h, { marginTop: 24 }]}>Mi cuenta</Text>
       <Text style={{ marginBottom: 8 }}>{email} · administrador</Text>
+      <Text style={[s.b, { marginTop: 6 }]}>Contraseña actual (necesaria para cualquier cambio)</Text>
+      <Inp secureTextEntry value={cAct} onChangeText={setCAct} />
+      <Text style={s.b}>Correo nuevo</Text>
+      <Inp keyboardType="email-address" value={cMail} onChangeText={setCMail} placeholder="nuevo@correo.com" />
+      <Btn t="Cambiar mi correo" on={() => sure('Cambiar el correo de administrador', cambiarCorreo)} />
+      <Text style={[s.b, { marginTop: 12 }]}>Contraseña nueva (mínimo 8 caracteres)</Text>
+      <Inp secureTextEntry value={cN1} onChangeText={setCN1} />
+      <Text style={s.b}>Repite la contraseña nueva</Text>
+      <Inp secureTextEntry value={cN2} onChangeText={setCN2} />
+      <Btn t="Cambiar mi contraseña" on={() => sure('Cambiar tu contraseña', cambiarClave)} />
       <Btn t="Cerrar sesión" on={() => sb.auth.signOut()} c={O} />
     </ScrollView>
   );
