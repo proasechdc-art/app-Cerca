@@ -27,17 +27,23 @@ export function BotonPanico() {
     return () => { try { player.pause(); } catch {} Vibration.cancel(); };
   }, [alerta, muda, player]);
 
-  const soltar = () => { if (timer.current) { clearInterval(timer.current); timer.current = null; } setProg(0); };
+  const soltar = () => {
+    const corto = timer.current && Date.now() - t0.current < 3000;
+    if (timer.current) { clearInterval(timer.current); timer.current = null; }
+    setProg(0);
+    if (corto) Alert.alert('Botón de pánico', 'Mantén el botón SOS apretado 3 segundos, sin soltar, para activar la alarma.');
+  };
+  const parar = () => { if (timer.current) { clearInterval(timer.current); timer.current = null; } setProg(0); };
   const apretar = () => {
     t0.current = Date.now();
     timer.current = setInterval(() => {
       const p = Math.min(1, (Date.now() - t0.current) / 3000);
       setProg(p);
-      if (p >= 1) { soltar(); activar(); }
+      if (p >= 1) { parar(); activar(); }
     }, 60);
   };
   const activar = async () => {
-    setMuda(false); setEstado('Enviando aviso…');
+    setMuda(false); setAlerta('local'); setEstado('Enviando aviso a Cerquita…');
     Linking.openURL('tel:123').catch(() => {});
     let lat: number | null = null, lng: number | null = null;
     try {
