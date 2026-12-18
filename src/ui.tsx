@@ -139,6 +139,17 @@ export const Chip = ({ st }: any) => <View style={{ backgroundColor: CHIP[st][0]
 export const Btn = ({ t, on, c = G }: any) => <T style={[s.btn, { backgroundColor: c }]} onPress={on}><Text style={s.btnT}>{t}</Text></T>;
 export const Btn2 = ({ t, on, c = G, tc = '#fff' }: any) => <T style={{ flex: 1, backgroundColor: c, borderRadius: 12, padding: 14, alignItems: 'center', marginHorizontal: 4 }} onPress={on}><Text style={{ color: tc, fontWeight: '800', fontSize: 16 }}>{t}</Text></T>;
 export const Inp = (p: any) => <TextInput placeholderTextColor="#999" autoCapitalize="none" {...p} style={s.input} />;
+export const PassInp = (p: any) => {
+  const [ver, setVer] = React.useState(false);
+  return (
+    <View style={{ position: 'relative', width: '100%' }}>
+      <TextInput placeholderTextColor="#999" autoCapitalize="none" autoCorrect={false} {...p} secureTextEntry={!ver} style={[s.input, { paddingRight: 48 }]} />
+      <T onPress={() => setVer(!ver)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ position: 'absolute', right: 14, top: 0, bottom: 10, justifyContent: 'center' }}>
+        <Ico n={ver ? 'eye-off-outline' : 'eye-outline'} c="#667" z={22} />
+      </T>
+    </View>
+  );
+};
 export const Vacio = ({ i, t, d }: any) => <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}><Ico n={i} c="#B8C4CB" z={56} /><Text style={[s.h, { marginTop: 12, marginBottom: 4 }]}>{t}</Text><Text style={{ color: '#666', textAlign: 'center' }}>{d}</Text></View>;
 export const Stat = ({ i, c, v, l }: any) => <View style={s.stat}><Ico n={i} c={c} z={26} /><View style={{ marginLeft: 10 }}><Text style={{ fontSize: 20, fontWeight: '900', color: N }}>{v}</Text><Text style={{ color: '#666', fontSize: 12 }}>{l}</Text></View></View>;
 

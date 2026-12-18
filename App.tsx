@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity as T, SafeAreaView, Alert } from 'react-na
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase as sb } from './src/supabase';
-import { s, G, N, O, TOP, say, Logo, Btn, Inp, Ico, TERMS_VERSION, abrirWeb } from './src/ui';
+import { s, G, N, O, TOP, say, Logo, Btn, Inp, PassInp, Ico, TERMS_VERSION, abrirWeb } from './src/ui';
 import { Cliente } from './src/Cliente';
 import { Comercio } from './src/Comercio';
 import { RepartidorConPermiso as Repartidor } from './src/DocumentosRepartidor';
@@ -38,7 +38,7 @@ function Auth() {
             <T key={r} onPress={() => setRole(r)} style={[s.chip, role === r && { backgroundColor: G }]}><Text style={{ color: '#fff', fontWeight: '700' }}>{r}</Text></T>))}
         </View></>}
       <Inp placeholder="Correo" keyboardType="email-address" value={email} onChangeText={setEmail} />
-      <Inp placeholder="Contraseña" secureTextEntry value={pw} onChangeText={setPw} />
+      <PassInp placeholder="Contraseña" value={pw} onChangeText={setPw} />
       {signup && (
         <View style={{ width: '100%', marginBottom: 10 }}>
           <T onPress={() => setOk(!ok)} style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
