@@ -7,6 +7,7 @@ import { supabase as sb } from './supabase';
 import { Etiqueta, MunicipiosModal, VEH } from './entregas';
 import { DineroCard } from './dinero';
 import { AlarmaOferta } from './alarma';
+import { BotonPanico } from './panico';
 import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal, MiNota } from './ui';
 
 const BarrioTag = ({ b }: any) => (b ? <Text style={{ backgroundColor: '#FFF1E0', color: '#B35A00', fontWeight: '700', fontSize: 12, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }}> {'Barrio ' + b} </Text> : null);
@@ -386,6 +387,7 @@ export function Repartidor({ me, email }: any) {
         onRechazar={() => setHidden([...hidden, avail[0].id])}
       />
       <TabBar tabs={RT} tab={tab} go={setTab} />
+      <BotonPanico rol="repartidor" nombre={me?.name || ''} />
     </View>
   );
 }

@@ -34,7 +34,7 @@ export function Comercio({ me, email }: any) {
   const [rt, setRt] = useState<any>(null);
   const [bal, setBal] = useState<any>(null);
   const [liqs, setLiqs] = useState<any[]>([]);
-  const [bar, setBar] = useState(''); const [sinDir, setSinDir] = useState(false); const [editBar, setEditBar] = useState(false);
+  const [bar, setBar] = useState(''); const [sinDir, setSinDir] = useState(false); const [editBar, setEditBar] = useState(false); const [pol, setPol] = useState('');
   const [n, setN] = useState(''); const [a, setA] = useState(''); const [cat, setCat] = useState('restaurantes');
   const [pn, setPn] = useState(''); const [pp, setPp] = useState('');
   const [pimg, setPimg] = useState<string | null>(null);
@@ -58,7 +58,7 @@ export function Comercio({ me, email }: any) {
   async function createStore() {
     if (!n.trim()) return Alert.alert('Falta el nombre', 'Escribe el nombre de tu comercio.');
     const c = await getPos();
-    const { data, error } = await sb.from('stores').insert({ owner_id: me.id, name: n.trim(), address: a.trim(), barrio: bar.trim() || null, sin_direccion: sinDir, category: cat, lat: c?.latitude, lng: c?.longitude }).select().single();
+    const { data, error } = await sb.from('stores').insert({ owner_id: me.id, name: n.trim(), address: a.trim(), barrio: bar.trim() || null, sin_direccion: sinDir, police_phone: pol.trim() || null, category: cat, lat: c?.latitude, lng: c?.longitude }).select().single();
     error ? say(error) : setStore(data);
   }
   async function addProd() {
@@ -110,6 +110,9 @@ export function Comercio({ me, email }: any) {
       <Inp placeholder="Nombre del comercio" value={n} onChangeText={setN} />
       <Inp placeholder="Dirección (o referencia si no tiene)" value={a} onChangeText={setA} />
       <BarrioNegocio barrio={bar} setBarrio={setBar} sinDir={sinDir} setSinDir={setSinDir} />
+      <Text style={s.b}>Teléfono del cuadrante de policía de mi zona</Text>
+      <Inp placeholder="Ej: 300 123 4567" keyboardType="phone-pad" value={pol} onChangeText={setPol} />
+      <Text style={{ color: '#666', fontSize: 12, marginBottom: 8 }}>Es el número al que llamarás si activas el botón SOS. Si no lo sabes, puedes ponerlo después.</Text>
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 8 }}>Crea el comercio estando en tu negocio: así su ubicación queda guardada en el mapa aunque no tenga dirección.</Text>
       <Text style={s.b}>Categoría</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
@@ -123,12 +126,15 @@ export function Comercio({ me, email }: any) {
     <ScrollView>
       <Modal visible={editBar} animationType="slide" onRequestClose={() => setEditBar(false)}>
         <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 50 }} keyboardShouldPersistTaps="handled">
-          <Text style={s.h}>Barrio y referencia de mi negocio</Text>
+          <Text style={s.h}>Barrio, referencia y cuadrante de mi negocio</Text>
           <BarrioNegocio barrio={bar} setBarrio={setBar} sinDir={sinDir} setSinDir={setSinDir} />
+          <Text style={s.b}>Teléfono del cuadrante de policía de mi zona</Text>
+          <Inp placeholder="Ej: 300 123 4567" keyboardType="phone-pad" value={pol} onChangeText={setPol} />
+          <Text style={{ color: '#666', fontSize: 12, marginBottom: 8 }}>Es el número al que llamarás si activas el botón SOS. Si no lo sabes, puedes ponerlo después.</Text>
           <Text style={s.b}>Dirección o cómo llegar (referencia)</Text>
           <Inp value={a} onChangeText={setA} placeholder="Ej: frente a la iglesia, casa amarilla" />
           <Btn t="Guardar" on={async () => {
-            const { data, error } = await sb.from('stores').update({ barrio: bar.trim() || null, sin_direccion: sinDir, address: a.trim() }).eq('id', store.id).select().single();
+            const { data, error } = await sb.from('stores').update({ barrio: bar.trim() || null, sin_direccion: sinDir, address: a.trim(), police_phone: pol.trim() || null }).eq('id', store.id).select().single();
             if (error) return say(error); setStore(data); setEditBar(false);
           }} />
           <Btn t="Cancelar" on={() => setEditBar(false)} c="#7A8A94" />
@@ -144,7 +150,7 @@ export function Comercio({ me, email }: any) {
               <T onPress={toggleOpen} style={{ backgroundColor: store.is_open ? G : '#D32F2F', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3, marginLeft: 8 }}><Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{store.is_open ? 'Abierto' : 'Cerrado'}</Text></T>
             </View>
             <Text numberOfLines={1} style={{ color: '#BFE9CF' }}>{catOf(store).t} • {store.address}{store.barrio ? ' · Barrio ' + store.barrio : ''}</Text>
-            <T onPress={() => { setBar(store.barrio || ''); setSinDir(!!store.sin_direccion); setA(store.address || ''); setEditBar(true); }}><Text style={{ color: '#7FD6A3', fontSize: 12, textDecorationLine: 'underline' }}>{store.barrio ? 'Cambiar barrio y referencia' : 'Completar mi barrio (los repartidores lo ven)'}</Text></T>
+            <T onPress={() => { setBar(store.barrio || ''); setSinDir(!!store.sin_direccion); setA(store.address || ''); setPol(store.police_phone || ''); setEditBar(true); }}><Text style={{ color: '#7FD6A3', fontSize: 12, textDecorationLine: 'underline' }}>{store.barrio && store.police_phone ? 'Cambiar barrio, referencia y cuadrante' : 'Completar mi barrio y el cuadrante de policía'}</Text></T>
             <Text style={{ color: '#BFD3DD', fontSize: 11, marginTop: 2 }}>Toca "Abierto" para abrir o cerrar tu comercio</Text>
           </View>
         </View>
@@ -281,5 +287,5 @@ export function Comercio({ me, email }: any) {
       </ScrollView>
     );
   } else body = <Perfil me={me} email={email} />;
-  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={MT} tab={tab} go={setTab} />{!!store && <BotonPanico />}</View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={MT} tab={tab} go={setTab} />{!!store && <BotonPanico rol="comercio" store={store} nombre={me?.name || ''} />}</View>;
 }
