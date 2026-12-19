@@ -4,7 +4,7 @@ import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { supabase as sb } from './supabase';
 import { TipoEntrega } from './entregas';
-import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker, ETIQ_CLI, NotaRepartidor, Sello } from './ui';
+import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker, ETIQ_CLI, NotaRepartidor, Sello, ChatPedido, LlegaEn } from './ui';
 
 export function Cliente({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -218,10 +218,11 @@ export function Cliente({ me, email }: any) {
         <View style={s.row}><Text>Cada $1.000 en productos</Text><Text style={{ fontWeight: '800' }}>+{ly.pts_per_1000} {ly.pts_per_1000 === 1 ? 'punto' : 'puntos'}</Text></View>
         <View style={s.row}><Text>Calificar tu pedido</Text><Text style={{ fontWeight: '800' }}>+{ly.pts_review} puntos</Text></View>
         <Text style={{ color: '#667', fontSize: 12, marginTop: 4 }}>Los puntos llegan cuando te entregan el pedido y vencen a los {ly.expire_months} meses. No se combinan con cupones.</Text>
+        <InvitaYGana />
         <Text style={[s.b, { marginTop: 12 }]}>Últimos movimientos</Text>
         {(ly.movs || []).length === 0 && <Text style={{ color: '#667' }}>Aún no tienes movimientos.</Text>}
         {(ly.movs || []).map((m: any, i: number) => (
-          <View key={i} style={s.row}><Text>{m.kind === 'earn' ? 'Pedido entregado' : m.kind === 'review' ? 'Calificación' : m.kind === 'redeem' ? 'Descuento usado' : 'Puntos devueltos'}</Text><Text style={{ fontWeight: '800', color: m.points > 0 ? G : '#D32F2F' }}>{m.points > 0 ? '+' : ''}{m.points}</Text></View>))}
+          <View key={i} style={s.row}><Text>{m.kind === 'earn' ? 'Pedido entregado' : m.kind === 'review' ? 'Calificación' : m.kind === 'redeem' ? 'Descuento usado' : m.kind === 'referral' ? 'Invitación premiada' : 'Puntos devueltos'}</Text><Text style={{ fontWeight: '800', color: m.points > 0 ? G : '#D32F2F' }}>{m.points > 0 ? '+' : ''}{m.points}</Text></View>))}
         <Btn t="Cerrar" on={() => setVerPts(false)} c="#7A8A94" />
       </ScrollView>
     </Modal>
@@ -479,7 +480,9 @@ export function Cliente({ me, email }: any) {
           {['awaiting_payment', 'pending'].includes(o.status) && <T onPress={() => cancelOrder(o)}><Text style={{ color: '#D32F2F', fontWeight: '700', marginTop: 6 }}>Cancelar pedido</Text></T>}
           {['preparing', 'ready', 'on_way'].includes(o.status) && <Text style={{ color: '#888', fontSize: 11, marginTop: 4 }}>Ya no se puede cancelar desde la app porque el comercio ya aceptó tu pedido.</Text>}
           {!!o.courier_id && ['on_way', 'delivered'].includes(o.status) && <NotaRepartidor id={o.courier_id} />}
+          <LlegaEn o={o} />
           {!['delivered', 'cancelled', 'awaiting_payment'].includes(o.status) && <OrderMap o={o} />}
+          <ChatPedido o={o} yo={me.id} otro="repartidor" />
           {o.status === 'delivered' && !reviewed.includes(o.id) && <Btn t="Calificar mi pedido" on={() => { setRate(o); setRs(0); setRc(0); }} />}
           {o.status === 'delivered' && (() => {
             const cl = claims.find((x) => x.order_id === o.id);
@@ -515,6 +518,47 @@ function CodigoEntrega({ id }: { id: string }) {
           </View>))}
       </View>
       <Text style={{ color: '#fff', fontSize: 13, marginTop: 10, lineHeight: 18 }}>Dáselo al repartidor solo cuando tengas tu pedido en las manos. No lo compartas por mensaje.</Text>
+    </View>
+  );
+}
+
+// ---------- Invita y gana ----------
+function InvitaYGana() {
+  const [d, setD] = useState<any>(null);
+  const [cod, setCod] = useState('');
+  const [env, setEnv] = useState(false);
+  const cargar = () => { sb.rpc('my_referral').then(({ data }: any) => setD(data || null)); };
+  useEffect(() => { cargar(); }, []);
+  if (!d?.code) return null;
+  const compartir = () => {
+    const t = `Pide tus domicilios con Cerquita. Usa mi código ${d.code} antes de tu primer pedido: cuando te lo entreguen, los dos ganamos ${d.ref_pts} puntos. Descarga la app: https://play.google.com/store/apps/details?id=com.proasech.cerquita`;
+    Linking.openURL('whatsapp://send?text=' + encodeURIComponent(t)).catch(() => Share.share({ message: t }).catch(() => {}));
+  };
+  const usar = async () => {
+    if (!cod.trim()) return Alert.alert('Falta el código', 'Escribe el código de tu amigo.');
+    setEnv(true);
+    const { error } = await sb.rpc('apply_referral', { p_code: cod.trim() });
+    setEnv(false);
+    if (error) return say(error);
+    setCod(''); Alert.alert('Listo', `Cuando te entreguen tu primer pedido, tú y tu amigo ganan ${d.ref_pts} puntos.`); cargar();
+  };
+  return (
+    <View style={{ backgroundColor: '#F7F9FA', borderRadius: 14, padding: 14, marginTop: 14 }}>
+      <Text style={{ fontWeight: '900', color: N, fontSize: 16 }}>Invita y gana</Text>
+      <View style={{ backgroundColor: '#EAF2FB', borderRadius: 10, padding: 10, marginTop: 8, alignItems: 'center' }}>
+        <Text style={{ color: '#5B6B77', fontSize: 12 }}>Tu código</Text>
+        <Text style={{ fontSize: 24, fontWeight: '900', letterSpacing: 3, color: N }}>{d.code}</Text>
+      </View>
+      <Text style={{ color: '#667', fontSize: 12, marginTop: 6 }}>Cuando tu amigo reciba su primer pedido, los dos ganan {d.ref_pts} puntos.{!d.activo ? ' Los puntos se entregan mientras el programa esté activo.' : ''}</Text>
+      <Btn t="Compartir por WhatsApp" on={compartir} />
+      <Text style={{ fontSize: 12, marginTop: 6 }}>Amigos invitados: {d.invitados} · Ya premiados: {d.premiados} · Puntos ganados: {d.puntos}</Text>
+      {d.puede_usar && (
+        <View style={{ marginTop: 10 }}>
+          <Text style={s.b}>¿Te invitó alguien?</Text>
+          <Inp placeholder="Escribe su código" value={cod} onChangeText={(t: string) => setCod(t.toUpperCase())} />
+          <Btn t={env ? 'Enviando…' : 'Usar código'} on={usar} />
+        </View>)}
+      {d.usado && <Text style={{ color: '#0F6E56', fontSize: 12, marginTop: 8 }}>✓ Ya usaste un código de invitación.</Text>}
     </View>
   );
 }

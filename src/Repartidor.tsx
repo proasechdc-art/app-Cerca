@@ -8,7 +8,7 @@ import { Etiqueta, MunicipiosModal, VEH } from './entregas';
 import { DineroCard } from './dinero';
 import { AlarmaOferta } from './alarma';
 import { BotonPanico } from './panico';
-import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal, MiNota } from './ui';
+import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal, MiNota, ChatPedido } from './ui';
 
 const BarrioTag = ({ b }: any) => (b ? <Text style={{ backgroundColor: '#FFF1E0', color: '#B35A00', fontWeight: '700', fontSize: 12, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }}> {'Barrio ' + b} </Text> : null);
 const Propina = ({ o }: any) => (o?.tip > 0 ? <Text style={{ color: G, fontWeight: '800', fontSize: 12 }}>🎁 Incluye propina del cliente: +{money(o.tip)}</Text> : null);
@@ -324,6 +324,7 @@ export function Repartidor({ me, email }: any) {
           <View style={s.rowc}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>1. Recoge en: {active.stores?.name} — {active.stores?.sin_direccion ? 'Sin dirección · ' : ''}{active.stores?.address} <BarrioTag b={active.stores?.barrio} /></Text></View>
           <View style={[s.rowc, { marginVertical: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>2. Entrega en: {active.address} <BarrioTag b={active.barrio} /></Text></View>
           <Propina o={active} />
+          <ChatPedido o={active} yo={me.id} otro="cliente" />
           {active.payment_method === 'cash' && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 10, padding: 10, marginVertical: 6 }}><Text style={{ fontWeight: '800', color: '#E65100' }}>Cobra {money(active.total)} en efectivo al cliente</Text></View>}
           {active.stores?.lat != null && <Btn t="Ir al comercio (mapa en vivo)" c="#1E6BFF" on={() => setNavVivo({ destino: { latitude: active.stores.lat, longitude: active.stores.lng }, titulo: 'Yendo a recoger · ' + active.stores?.name, detalle: active.stores?.address })} />}
           {active.dest_lat != null && <Btn t="Ir al cliente (mapa en vivo)" c="#1E6BFF" on={() => setNavVivo({ destino: { latitude: active.dest_lat, longitude: active.dest_lng }, titulo: 'Yendo al cliente' + (active.barrio ? ' · Barrio ' + active.barrio : ''), detalle: active.address })} />}

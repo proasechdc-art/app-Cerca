@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity as T, ScrollView, StyleSheet, Alert, Modal, Platform, Image, Linking, StatusBar as RNStatusBar } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity as T, ScrollView, StyleSheet, Alert, Modal, Platform, Image, Linking, KeyboardAvoidingView, StatusBar as RNStatusBar } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -405,6 +405,88 @@ export function OrderMap({ o }: any) {
       {o.dest_lat != null && <Marker coordinate={{ latitude: o.dest_lat, longitude: o.dest_lng }} title="Tu entrega" pinColor={G} />}
       {o.courier_lat != null && <Marker coordinate={{ latitude: o.courier_lat, longitude: o.courier_lng }} title="Repartidor" pinColor={B} />}
     </MapView>
+  );
+}
+
+
+// ---------- Chat del pedido (cliente <-> repartidor), solo mientras el pedido está activo ----------
+export function ChatPedido({ o, yo, otro }: { o: any; yo: string; otro: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [msgs, setMsgs] = useState<any[]>([]);
+  const [txt, setTxt] = useState('');
+  const [nuevos, setNuevos] = useState(0);
+  const [env, setEnv] = useState(false);
+  const abiertoRef = useRef(false);
+  const fin = useRef<any>(null);
+  const activo = !!o?.courier_id && !['delivered', 'cancelled'].includes(o.status);
+  const cargar = useCallback(async () => {
+    const { data } = await sb.from('order_messages').select('*').eq('order_id', o.id).order('created_at', { ascending: true });
+    setMsgs(data || []);
+  }, [o?.id]);
+  useEffect(() => {
+    if (!activo) return;
+    cargar();
+    const ch = sb.channel('m' + o.id + Math.random()).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'order_messages', filter: 'order_id=eq.' + o.id }, (p: any) => {
+      setMsgs((a) => (a.some((x) => x.id === p.new.id) ? a : [...a, p.new]));
+      if (p.new.sender_id !== yo && !abiertoRef.current) setNuevos((n) => n + 1);
+    }).subscribe();
+    return () => { sb.removeChannel(ch); };
+  }, [o?.id, activo]);
+  if (!activo) return null;
+  const abrir = () => { abiertoRef.current = true; setNuevos(0); setAbierto(true); cargar(); };
+  const cerrar = () => { abiertoRef.current = false; setAbierto(false); };
+  const enviar = async () => {
+    const t = txt.trim();
+    if (!t) return;
+    setEnv(true);
+    const { error } = await sb.rpc('send_order_message', { p_order: o.id, p_body: t });
+    setEnv(false);
+    if (error) return say(error);
+    setTxt(''); cargar();
+  };
+  return (
+    <>
+      <T onPress={abrir} style={[s.btn, { backgroundColor: '#0B2A3D' }]}>
+        <Text style={s.btnT}>Escribir al {otro}{nuevos > 0 ? ` (${nuevos} ${nuevos > 1 ? 'nuevos' : 'nuevo'})` : ''}</Text>
+      </T>
+      <Modal visible={abierto} animationType="slide" onRequestClose={cerrar}>
+        <KeyboardAvoidingView style={{ flex: 1, paddingTop: 50, padding: 16 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={s.row}><Text style={s.h}>Chat con tu {otro}</Text><T onPress={cerrar}><Text style={{ color: '#D32F2F', fontWeight: '800' }}>Cerrar</Text></T></View>
+          <Text style={{ color: '#667', fontSize: 12, marginBottom: 6 }}>Solo funciona mientras el pedido está activo. No se muestran teléfonos.</Text>
+          <ScrollView ref={fin} style={{ flex: 1 }} onContentSizeChange={() => fin.current?.scrollToEnd({ animated: true })}>
+            {msgs.length === 0 && <Text style={{ color: '#888', textAlign: 'center', marginTop: 20 }}>Escribe el primer mensaje.</Text>}
+            {msgs.map((m) => (
+              <View key={m.id} style={{ alignSelf: m.sender_id === yo ? 'flex-end' : 'flex-start', backgroundColor: m.sender_id === yo ? '#DDF3E6' : '#F1F3F4', borderRadius: 12, padding: 10, marginVertical: 3, maxWidth: '80%' }}>
+                <Text>{m.body}</Text>
+                <Text style={{ color: '#889', fontSize: 10, marginTop: 2 }}>{new Date(m.created_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</Text>
+              </View>))}
+          </ScrollView>
+          <View style={[s.rowc, { marginTop: 8 }]}>
+            <TextInput value={txt} onChangeText={setTxt} placeholder="Escribe un mensaje…" maxLength={500} style={[s.input, { flex: 1, width: undefined, marginBottom: 0 }]} />
+            <T onPress={enviar} disabled={env} style={{ backgroundColor: G, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16, marginLeft: 8, opacity: env ? 0.6 : 1 }}><Text style={{ color: '#fff', fontWeight: '800' }}>Enviar</Text></T>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
+  );
+}
+
+// ---------- A cuántos km viene el repartidor (aproximado) ----------
+const kmEntre = (a: number, b: number, c: number, d: number) => {
+  const r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+  const h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+};
+export function LlegaEn({ o }: any) {
+  if (o.status !== 'on_way' || o.courier_lat == null || o.dest_lat == null) return null;
+  const km = kmEntre(o.courier_lat, o.courier_lng, o.dest_lat, o.dest_lng) * 1.25;
+  const min = Math.max(1, Math.round((km / 18) * 60));
+  const cerca = km <= 0.15;
+  return (
+    <View style={{ backgroundColor: cerca ? '#E8F7EE' : '#EAF2FB', borderRadius: 12, padding: 12, marginTop: 8 }}>
+      <Text style={{ fontWeight: '900', color: cerca ? '#0F6E56' : '#0C447C', fontSize: 16 }}>{cerca ? '¡Tu repartidor ya casi llega!' : 'Tu repartidor viene en camino'}</Text>
+      {!cerca && <Text style={{ color: '#5B6B77', fontSize: 13 }}>Está a unos {km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1).replace('.', ',') + ' km'} de tu entrega · aprox. {min} min</Text>}
+    </View>
   );
 }
 
