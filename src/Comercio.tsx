@@ -1,11 +1,30 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking } from 'react-native';
+import { View, Text, TouchableOpacity as T, ScrollView, Alert, Share, Linking, Modal } from 'react-native';
 import { supabase as sb } from './supabase';
-import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2, VetoModal, ConfigComercioModal } from './ui';
+import { s, G, O, B, TEAL, CATS, MAS, MT, money, say, shortId, isToday, ago, catOf, itemsTxt, Foto, subirFoto, getPos, useOrders, Ico, Chip, Btn, Inp, Vacio, Stat, Logo, Bell, TabBar, Perfil, useFlags, Crono, Segmento, TarjetaHist, Btn2, VetoModal, ConfigComercioModal, MiNota } from './ui';
 import { imprimirRecibo } from './recibo';
 import { PromosCard } from './promos';
 import { DineroCard } from './dinero';
 import { BotonPanico } from './panico';
+
+function BarrioNegocio({ barrio, setBarrio, sinDir, setSinDir }: any) {
+  const [lista, setLista] = useState<string[]>([]); const [otro, setOtro] = useState(false);
+  useEffect(() => { sb.from('barrios').select('name').eq('active', true).order('name').then(({ data }: any) => setLista((data || []).map((x: any) => x.name))); }, []);
+  return (
+    <View style={{ marginBottom: 8 }}>
+      <Text style={s.b}>Barrio o sector del negocio</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: 6 }}>
+        {lista.map((b) => (
+          <T key={b} onPress={() => { setBarrio(b); setOtro(false); }} style={[s.chip2, !otro && barrio === b && { backgroundColor: G, borderColor: G }]}><Text style={{ color: !otro && barrio === b ? '#fff' : '#0B2A3D', fontWeight: '700' }}>{b}</Text></T>))}
+        <T onPress={() => { setOtro(true); setBarrio(''); }} style={[s.chip2, otro && { backgroundColor: G, borderColor: G }]}><Text style={{ color: otro ? '#fff' : '#0B2A3D', fontWeight: '700' }}>Otro…</Text></T>
+      </View>
+      {otro && <Inp placeholder="Escribe el barrio o sector" value={barrio} onChangeText={setBarrio} />}
+      <T onPress={() => setSinDir(!sinDir)} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 6 }}>
+        <Ico n={sinDir ? 'checkbox-marked' : 'checkbox-blank-outline'} c={sinDir ? G : '#9FB3BF'} z={24} /><Text style={{ marginLeft: 8, flex: 1 }}>Mi negocio no tiene dirección con calle y número</Text>
+      </T>
+    </View>
+  );
+}
 
 export function Comercio({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -15,6 +34,7 @@ export function Comercio({ me, email }: any) {
   const [rt, setRt] = useState<any>(null);
   const [bal, setBal] = useState<any>(null);
   const [liqs, setLiqs] = useState<any[]>([]);
+  const [bar, setBar] = useState(''); const [sinDir, setSinDir] = useState(false); const [editBar, setEditBar] = useState(false);
   const [n, setN] = useState(''); const [a, setA] = useState(''); const [cat, setCat] = useState('restaurantes');
   const [pn, setPn] = useState(''); const [pp, setPp] = useState('');
   const [pimg, setPimg] = useState<string | null>(null);
@@ -38,7 +58,7 @@ export function Comercio({ me, email }: any) {
   async function createStore() {
     if (!n.trim()) return Alert.alert('Falta el nombre', 'Escribe el nombre de tu comercio.');
     const c = await getPos();
-    const { data, error } = await sb.from('stores').insert({ owner_id: me.id, name: n.trim(), address: a.trim(), category: cat, lat: c?.latitude, lng: c?.longitude }).select().single();
+    const { data, error } = await sb.from('stores').insert({ owner_id: me.id, name: n.trim(), address: a.trim(), barrio: bar.trim() || null, sin_direccion: sinDir, category: cat, lat: c?.latitude, lng: c?.longitude }).select().single();
     error ? say(error) : setStore(data);
   }
   async function addProd() {
@@ -89,6 +109,7 @@ export function Comercio({ me, email }: any) {
       <Text style={{ marginBottom: 10 }}>Esta cuenta aún no tiene comercio. Si ya creaste uno, entra con la cuenta que lo creó.</Text>
       <Inp placeholder="Nombre del comercio" value={n} onChangeText={setN} />
       <Inp placeholder="Dirección (o referencia si no tiene)" value={a} onChangeText={setA} />
+      <BarrioNegocio barrio={bar} setBarrio={setBar} sinDir={sinDir} setSinDir={setSinDir} />
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 8 }}>Crea el comercio estando en tu negocio: así su ubicación queda guardada en el mapa aunque no tenga dirección.</Text>
       <Text style={s.b}>Categoría</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
@@ -100,6 +121,19 @@ export function Comercio({ me, email }: any) {
   );
   else if (tab === 'inicio') body = (
     <ScrollView>
+      <Modal visible={editBar} animationType="slide" onRequestClose={() => setEditBar(false)}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 50 }} keyboardShouldPersistTaps="handled">
+          <Text style={s.h}>Barrio y referencia de mi negocio</Text>
+          <BarrioNegocio barrio={bar} setBarrio={setBar} sinDir={sinDir} setSinDir={setSinDir} />
+          <Text style={s.b}>Dirección o cómo llegar (referencia)</Text>
+          <Inp value={a} onChangeText={setA} placeholder="Ej: frente a la iglesia, casa amarilla" />
+          <Btn t="Guardar" on={async () => {
+            const { data, error } = await sb.from('stores').update({ barrio: bar.trim() || null, sin_direccion: sinDir, address: a.trim() }).eq('id', store.id).select().single();
+            if (error) return say(error); setStore(data); setEditBar(false);
+          }} />
+          <Btn t="Cancelar" on={() => setEditBar(false)} c="#7A8A94" />
+        </ScrollView>
+      </Modal>
       <View style={{ backgroundColor: TEAL, padding: 16, paddingBottom: 22 }}>
         <View style={s.row}><Logo light k={0.85} /><Bell dark n={pendientes} on={() => setTab('pedidos')} /></View>
         <View style={[s.rowc, { marginTop: 14 }]}>
@@ -109,7 +143,8 @@ export function Comercio({ me, email }: any) {
               <Text numberOfLines={1} style={{ color: '#fff', fontSize: 20, fontWeight: '900', flexShrink: 1 }}>{store.name}</Text>
               <T onPress={toggleOpen} style={{ backgroundColor: store.is_open ? G : '#D32F2F', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3, marginLeft: 8 }}><Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{store.is_open ? 'Abierto' : 'Cerrado'}</Text></T>
             </View>
-            <Text numberOfLines={1} style={{ color: '#BFE9CF' }}>{catOf(store).t} • {store.address}</Text>
+            <Text numberOfLines={1} style={{ color: '#BFE9CF' }}>{catOf(store).t} • {store.address}{store.barrio ? ' · Barrio ' + store.barrio : ''}</Text>
+            <T onPress={() => { setBar(store.barrio || ''); setSinDir(!!store.sin_direccion); setA(store.address || ''); setEditBar(true); }}><Text style={{ color: '#7FD6A3', fontSize: 12, textDecorationLine: 'underline' }}>{store.barrio ? 'Cambiar barrio y referencia' : 'Completar mi barrio (los repartidores lo ven)'}</Text></T>
             <Text style={{ color: '#BFD3DD', fontSize: 11, marginTop: 2 }}>Toca "Abierto" para abrir o cerrar tu comercio</Text>
           </View>
         </View>
@@ -118,9 +153,10 @@ export function Comercio({ me, email }: any) {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Stat i="shopping-outline" c={O} v={hoy.length} l="Pedidos hoy" />
           <Stat i="trending-up" c={G} v={money(ventas)} l="Ventas hoy" />
-          <Stat i="star" c={O} v={rt?.rating ? `★ ${rt.rating}` : '—'} l="Calificación" />
+          <Stat i="star" c={O} v={rt?.rating ? `★ ${String(rt.rating).replace('.', ',')}` : 'Nuevo'} l="Calificación" />
           <Stat i="clock-outline" c={O} v={rt?.avg_minutes ? `${rt.avg_minutes} min` : '—'} l="Tiempo promedio" />
         </View>
+        <MiNota />
         <View style={[s.row, { marginTop: 6, marginBottom: 8 }]}><Text style={[s.h, { marginBottom: 0 }]}>Pedidos recientes</Text><T onPress={() => setTab('pedidos')}><Text style={{ color: B, fontWeight: '700' }}>Ver todos ›</Text></T></View>
         {!mine.length && <Text style={{ marginBottom: 10 }}>Aún no te han hecho pedidos.</Text>}
         {mine.slice(0, 3).map((o) => (

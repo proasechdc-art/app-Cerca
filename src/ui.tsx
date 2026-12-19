@@ -61,7 +61,8 @@ export const isToday = (d: string) => new Date(d).toDateString() === new Date().
 export const ago = (d: string) => { const m = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000)); return m < 60 ? `Hace ${m} min` : m < 1440 ? `Hace ${Math.round(m / 60)} h` : `Hace ${Math.round(m / 1440)} d`; };
 export const catOf = (st: any) => [...CATS, ...MAS].find((c) => c.k === (st?.category || 'restaurantes')) || CATS[0];
 export const itemsTxt = (items: any[]) => { const m: any = {}; (items || []).forEach((i: any) => { m[i.name] = (m[i.name] || 0) + (i.qty || 1); }); return Object.entries(m).map(([k, v]) => `${v}x ${k}`).join(', '); };
-export const info = (x: any) => { const p: string[] = []; if (x?.rating) p.push(`★ ${x.rating}`); if (x?.avg_minutes) p.push(`~${x.avg_minutes} min`); return p.length ? p.join(' · ') : 'Nuevo'; };
+export const nivel = (r: number) => (r >= 4.5 ? 'Excelente' : r >= 4 ? 'Muy bueno' : r >= 3.5 ? 'Bueno' : r >= 3 ? 'Regular' : 'Por mejorar');
+export const info = (x: any) => { const p: string[] = []; if (x?.rating) p.push(`★ ${String(x.rating).replace('.', ',')} ${nivel(Number(x.rating))}${x.rating_count ? ` (${x.rating_count})` : ''}`); if (x?.avg_minutes) p.push(`~${x.avg_minutes} min`); return p.length ? p.join(' · ') : 'Nuevo'; };
 export const km = (a: any, b: any) => {
   const r = (x: number) => (x * Math.PI) / 180, dLa = r(b.latitude - a.latitude), dLo = r(b.longitude - a.longitude);
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(dLo / 2) ** 2;
@@ -88,7 +89,7 @@ export async function getPos() {
 export function useOrders(): [any[], () => Promise<void>] {
   const [rows, set] = useState<any[]>([]);
   const load = useCallback(async () => {
-    const { data } = await sb.from('orders').select('*, stores(name,address,lat,lng,zone_id)').order('created_at', { ascending: false });
+    const { data } = await sb.from('orders').select('*, stores(name,address,lat,lng,zone_id,barrio,sin_direccion)').order('created_at', { ascending: false });
     set(data || []);
   }, []);
   useEffect(() => {
@@ -303,6 +304,69 @@ export const Stars = ({ v, set }: any) => (
     {[1, 2, 3, 4, 5].map((i) => <T key={i} onPress={() => set(i)}><Ico n={i <= v ? 'star' : 'star-outline'} c={O} z={36} /></T>)}
   </View>
 );
+
+// Estrellas fijas (solo se ven, no se tocan): 1 a 5, con media estrella
+export const EstrellasFijas = ({ v, z = 18 }: any) => (
+  <View style={{ flexDirection: 'row' }}>
+    {[1, 2, 3, 4, 5].map((i) => <Ico key={i} n={v >= i - 0.25 ? 'star' : v >= i - 0.75 ? 'star-half-full' : 'star-outline'} c={O} z={z} />)}
+  </View>
+);
+export const Sello = ({ txt = 'Calidad Cerquita' }: any) => (
+  <View style={{ backgroundColor: '#F5A623', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3, alignSelf: 'flex-start' }}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 11 }}>🏆 {txt}</Text></View>
+);
+export const ETIQ_CLI = ['Llegó rápido', 'Muy amable', 'Pedido completo', 'Se demoró', 'Faltó algo'];
+
+// Nota de comercio o repartidor: promedio, puntos y últimos comentarios (usa my_rating)
+export function MiNota() {
+  const [d, setD] = React.useState<any>(null);
+  const [sl, setSl] = React.useState<any>(null);
+  React.useEffect(() => { sb.rpc('my_rating').then(({ data }: any) => setD(data)); sb.rpc('my_seal').then(({ data }: any) => setSl(data)); }, []);
+  if (!d) return null;
+  const st = d.stars;
+  return (
+    <View style={[s.card, { backgroundColor: sl?.has ? '#FFFBEF' : '#fff', borderWidth: sl?.has ? 2 : 1, borderColor: sl?.has ? '#F5A623' : '#E5E9EC' }]}>
+      <Text style={s.b}>Mi calificación</Text>
+      {sl?.has && <Sello />}
+      {st ? (<>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}><EstrellasFijas v={st} z={26} /><Text style={{ fontSize: 22, fontWeight: '900', color: N, marginLeft: 8 }}>{String(st).replace('.', ',')}</Text></View>
+        <Text style={{ color: G, fontWeight: '800' }}>{nivel(Number(st))}</Text>
+      </>) : <Text style={{ fontSize: 18, fontWeight: '900', color: O }}>Nuevo</Text>}
+      <Text style={{ color: '#667', fontSize: 12, marginTop: 2 }}>{d.count} calificaciones · {d.points} puntos acumulados{!st ? ' · con 5 calificaciones se muestra tu nota' : ''}</Text>
+      {(d.comments || []).length > 0 && <Text style={[s.b, { marginTop: 10 }]}>Últimos comentarios</Text>}
+      {(d.comments || []).map((c: any, i: number) => (
+        <Text key={i} style={{ marginTop: 4 }}>{'★'.repeat(c.rating || 0)} {(c.tags || []).join(' · ')}{c.comment ? ` "${c.comment}"` : ''}</Text>))}
+      <Text style={{ color: '#888', fontSize: 11, marginTop: 6 }}>No ves quién escribió cada comentario.</Text>
+      {!!sl && sl.has && sl.enabled && sl.pts > 0 && (
+        <View style={{ backgroundColor: '#E8F7EE', borderRadius: 12, padding: 10, marginTop: 8 }}>
+          <Text style={{ fontWeight: '800', color: N }}>¡Premio activo!</Text>
+          <Text style={{ color: N, fontSize: 12 }}>Por tu sello pagas {Math.max(0, sl.base_pct - sl.pts)}% de comisión en vez de {sl.base_pct}%.{sl.saved_month > 0 ? ` Este mes ahorraste ${money(sl.saved_month)}.` : ''}</Text>
+          <Text style={{ color: '#667', fontSize: 11, marginTop: 2 }}>Si tu nota baja de {String(sl.min_rating).replace('.', ',')} vuelves a la comisión normal.</Text>
+        </View>)}
+      {!!sl && !sl.has && (
+        <View style={{ backgroundColor: '#FFF1E0', borderRadius: 12, padding: 10, marginTop: 8 }}>
+          <Text style={{ fontWeight: '800', color: N }}>Cómo conseguir el sello 🏆</Text>
+          <Text style={{ color: N, fontSize: 12 }}>Nota de {String(sl.min_rating).replace('.', ',')} o más con mínimo {sl.min_count} calificaciones{sl.enabled && sl.pts > 0 ? ` y pagas ${sl.pts} puntos menos de comisión` : ''}.</Text>
+          <Text style={{ color: '#667', fontSize: 11, marginTop: 2 }}>Llevas {sl.count} calificaciones{sl.stars ? ` y nota ${String(sl.stars).replace('.', ',')}` : ''}.</Text>
+        </View>)}
+    </View>
+  );
+}
+
+// Nota pública del repartidor para el cliente
+export function NotaRepartidor({ id }: any) {
+  const [d, setD] = React.useState<any>(null);
+  React.useEffect(() => { if (id) sb.rpc('courier_public_rating', { p_courier: id }).then(({ data }: any) => setD(data)); }, [id]);
+  if (!d) return null;
+  if (d.seal) return (
+    <View style={{ borderWidth: 2, borderColor: '#F5A623', backgroundColor: '#FFFBEF', borderRadius: 12, padding: 10, marginTop: 6 }}>
+      <Sello txt="Repartidor Calidad" />
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}><EstrellasFijas v={d.stars} z={16} /><Text style={{ color: N, fontWeight: '800', marginLeft: 6 }}>{String(d.stars).replace('.', ',')} · {nivel(Number(d.stars))}</Text></View>
+      <Text style={{ color: '#667', fontSize: 12, marginTop: 2 }}>Tu pedido lo lleva uno de los mejores repartidores de Cerquita.</Text>
+    </View>);
+  return d.stars
+    ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}><Text style={{ color: '#667', fontSize: 12, marginRight: 6 }}>Tu repartidor:</Text><EstrellasFijas v={d.stars} z={14} /><Text style={{ color: '#667', fontSize: 12, marginLeft: 6 }}>{String(d.stars).replace('.', ',')} · {nivel(Number(d.stars))}</Text></View>
+    : <Text style={{ color: '#667', fontSize: 12, marginTop: 4 }}>Tu repartidor: Nuevo</Text>;
+}
 
 const STEPS = ['pending', 'preparing', 'ready', 'on_way', 'delivered'];
 const STEP_L = ['Recibido', 'Preparando', 'Listo', 'En camino', 'Entregado'];

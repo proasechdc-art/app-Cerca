@@ -7,7 +7,42 @@ import { supabase as sb } from './supabase';
 import { Etiqueta, MunicipiosModal, VEH } from './entregas';
 import { DineroCard } from './dinero';
 import { AlarmaOferta } from './alarma';
-import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal } from './ui';
+import { s, G, N, O, B, DEF, RT, money, say, ago, shortId, isToday, km, useOrders, Ico, Btn, Btn2, Logo, TabBar, Perfil, useFlags, Segmento, TarjetaHist, VetoModal, ConfigRepartidorModal, MiNota } from './ui';
+
+const BarrioTag = ({ b }: any) => (b ? <Text style={{ backgroundColor: '#FFF1E0', color: '#B35A00', fontWeight: '700', fontSize: 12, paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' }}> {'Barrio ' + b} </Text> : null);
+const Propina = ({ o }: any) => (o?.tip > 0 ? <Text style={{ color: G, fontWeight: '800', fontSize: 12 }}>🎁 Incluye propina del cliente: +{money(o.tip)}</Text> : null);
+
+function MapaVivo({ visible, onClose, destino, titulo, detalle, pos }: any) {
+  const ref = useRef<any>(null);
+  const d = pos && destino ? km(pos, destino) : null; // km en línea recta
+  const calles = d != null ? d * 1.25 : null;
+  const cerca = d != null && d <= 0.15;
+  const dist = calles == null ? '…' : calles < 1 ? Math.max(10, Math.round(calles * 100) * 10) + ' m' : calles.toFixed(1).replace('.', ',') + ' km';
+  const min = calles == null ? '' : Math.max(1, Math.round((calles / 18) * 60)) + ' min';
+  useEffect(() => {
+    if (visible && pos && destino && ref.current) ref.current.fitToCoordinates([pos, destino], { edgePadding: { top: 140, bottom: 220, left: 60, right: 60 }, animated: true });
+  }, [visible, pos?.latitude, pos?.longitude]);
+  if (!destino) return null;
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1 }}>
+        <MapView ref={ref} style={{ flex: 1 }} showsUserLocation followsUserLocation={false} initialRegion={{ ...(pos || destino), latitudeDelta: 0.02, longitudeDelta: 0.02 }}>
+          <Marker coordinate={destino} title={titulo} />
+          {pos && <Polyline coordinates={[pos, destino]} strokeColor={B} strokeWidth={4} lineDashPattern={[8, 8]} />}
+        </MapView>
+        <View style={{ position: 'absolute', top: 40, left: 12, right: 12, backgroundColor: cerca ? G : N, borderRadius: 14, padding: 12 }}>
+          <Text style={{ color: '#fff', fontWeight: '900' }}>{cerca ? '¡Ya casi llegas! ' + dist : titulo}</Text>
+          {!!detalle && <Text style={{ color: '#D5E6EE', fontSize: 12 }}>{detalle}</Text>}
+        </View>
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16 }}>
+          <Text style={{ fontSize: 22, fontWeight: '900', color: cerca ? G : N }}>{dist} <Text style={{ fontSize: 13, fontWeight: '400', color: '#777' }}>{min ? '· unos ' + min : ''}</Text></Text>
+          <Btn t="Seguir en Google Maps (con voz)" c="#1E6BFF" on={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destino.latitude},${destino.longitude}&travelmode=driving`)} />
+          <Btn t="Cerrar mapa" c="#7A8A94" on={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 export function Repartidor({ me, email }: any) {
   const [orders, reload] = useOrders();
@@ -51,6 +86,7 @@ export function Repartidor({ me, email }: any) {
   const [periodo, setPeriodo] = useState('mes');
   const [totPer, setTotPer] = useState<{ total: number; n: number } | null>(null);
   const [mapaSat, setMapaSat] = useState(false);
+  const [navVivo, setNavVivo] = useState<any>(null);
   useEffect(() => { AsyncStorage.getItem('gan_ocultas_' + me.id).then((v) => setOcultas(v === '1')).catch(() => {}); }, [me.id]);
   const cambiarOcultas = () => { const n = !ocultas; setOcultas(n); AsyncStorage.setItem('gan_ocultas_' + me.id, n ? '1' : '0').catch(() => {}); };
   const mm = (v: number) => (ocultas ? '••••••' : money(v));
@@ -73,11 +109,10 @@ export function Repartidor({ me, email }: any) {
       sb.rpc('my_balance'),
       sb.from('ledger_entries').select('*').order('created_at', { ascending: false }).limit(30),
       sb.from('settlements').select('*').order('created_at', { ascending: false }).limit(10),
-      sb.from('reviews').select('courier_rating').eq('courier_id', me.id),
+      sb.rpc('my_rating'),
     ]);
     setBal(b.data); setMovs(m.data || []); setLiqs(l.data || []);
-    const v = (r.data || []).map((x: any) => x.courier_rating).filter(Boolean);
-    setRating(v.length ? (v.reduce((a: number, c: number) => a + c, 0) / v.length).toFixed(1) : '—');
+    setRating(r.data?.stars ? String(r.data.stars).replace('.', ',') : 'Nuevo');
   }, []);
   useEffect(() => { loadFin(); }, [tab, orders.length]);
   useEffect(() => {
@@ -243,8 +278,9 @@ export function Repartidor({ me, email }: any) {
       <View style={[s.card, { flexDirection: 'row', justifyContent: 'space-around', backgroundColor: '#fff', borderWidth: 1, borderColor: '#E5E9EC' }]}>
         <View style={{ alignItems: 'center' }}><Text style={s.big}>{entregasHoy}</Text><Text style={s.small}>Pedidos hoy</Text></View>
         <View style={{ alignItems: 'center' }}><Text style={s.big}>{money(gananciasHoy)}</Text><Text style={s.small}>Ganancias hoy</Text></View>
-        <View style={{ alignItems: 'center' }}><Text style={s.big}>{rating === '—' ? '—' : `★ ${rating}`}</Text><Text style={s.small}>Calificación</Text></View>
+        <View style={{ alignItems: 'center' }}><Text style={s.big}>{rating === 'Nuevo' || rating === '—' ? 'Nuevo' : `★ ${rating}`}</Text><Text style={s.small}>Calificación</Text></View>
       </View>
+      <MiNota />
       <Segmento v={vista} set={setVista} items={[['ofertas', 'Pedidos'], ['historial', 'Historial'], ['guardados', 'Guardados']]} />
       {vista !== 'ofertas' && (() => {
         const FIN = ['delivered', 'cancelled'];
@@ -284,16 +320,18 @@ export function Repartidor({ me, email }: any) {
         <View style={s.card}>
           <View style={s.row}><Text style={s.h}>Entrega en curso</Text><View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(active.courier_earnings || 0)}</Text><Text style={s.small}>Tu ganancia</Text>{!!active.courier_commission_amount && <Text style={{ color: '#888', fontSize: 11 }}>Domicilio {money(active.delivery_fee || 0)} − comisión Cerquita {money(active.courier_commission_amount)}</Text>}</View></View>
           <Etiqueta o={active} />
-          <View style={s.rowc}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>1. Recoge en: {active.stores?.name} — {active.stores?.address}</Text></View>
-          <View style={[s.rowc, { marginVertical: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>2. Entrega en: {active.address}</Text></View>
+          <View style={s.rowc}><Ico n="map-marker" c={O} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>1. Recoge en: {active.stores?.name} — {active.stores?.sin_direccion ? 'Sin dirección · ' : ''}{active.stores?.address} <BarrioTag b={active.stores?.barrio} /></Text></View>
+          <View style={[s.rowc, { marginVertical: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text style={{ marginLeft: 8, flex: 1 }}>2. Entrega en: {active.address} <BarrioTag b={active.barrio} /></Text></View>
+          <Propina o={active} />
           {active.payment_method === 'cash' && <View style={{ backgroundColor: '#FFF3E0', borderRadius: 10, padding: 10, marginVertical: 6 }}><Text style={{ fontWeight: '800', color: '#E65100' }}>Cobra {money(active.total)} en efectivo al cliente</Text></View>}
-          {active.stores?.lat != null && <Btn t="Ir al comercio (Google Maps)" c="#1E6BFF" on={() => abrirMapa(active.stores.lat, active.stores.lng)} />}
-          {active.dest_lat != null && <Btn t="Ir al cliente (Google Maps)" c="#1E6BFF" on={() => abrirMapa(active.dest_lat, active.dest_lng)} />}
+          {active.stores?.lat != null && <Btn t="Ir al comercio (mapa en vivo)" c="#1E6BFF" on={() => setNavVivo({ destino: { latitude: active.stores.lat, longitude: active.stores.lng }, titulo: 'Yendo a recoger · ' + active.stores?.name, detalle: active.stores?.address })} />}
+          {active.dest_lat != null && <Btn t="Ir al cliente (mapa en vivo)" c="#1E6BFF" on={() => setNavVivo({ destino: { latitude: active.dest_lat, longitude: active.dest_lng }, titulo: 'Yendo al cliente' + (active.barrio ? ' · Barrio ' + active.barrio : ''), detalle: active.address })} />}
           {!!active.dest_photo_path && <Btn t="Ver foto del lugar" c="#6C4BD6" on={() => verFoto(active.dest_photo_path)} />}
           {!!fotoLugar && <View><Image source={{ uri: fotoLugar }} style={{ width: '100%', height: 220, borderRadius: 12, marginTop: 8 }} /><Btn t="Cerrar foto" c="#7A8A94" on={() => setFotoLugar(null)} /></View>}
           {active.arrived_at
             ? <View style={{ backgroundColor: '#FFF3E0', borderRadius: 10, padding: 10, marginVertical: 6 }}><Text style={{ fontWeight: '800', color: '#E65100' }}>Llegaste a las {new Date(active.arrived_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}. El cliente ya fue avisado.</Text></View>
             : <Btn t="Ya llegué al destino" c={O} on={yaLlegue} />}
+          <MapaVivo visible={!!navVivo} onClose={() => setNavVivo(null)} destino={navVivo?.destino} titulo={navVivo?.titulo} detalle={navVivo?.detalle} pos={pos} />
           <Btn t="Marcar como entregado" on={() => { setCodigo(''); setCmsg(''); setPedirCodigo(true); }} />
           <Modal visible={pedirCodigo} transparent animationType="fade" onRequestClose={() => setPedirCodigo(false)}>
             <View style={{ flex: 1, backgroundColor: '#000A', justifyContent: 'center', padding: 24 }}>
@@ -319,8 +357,9 @@ export function Repartidor({ me, email }: any) {
               <View style={{ alignItems: 'flex-end' }}><Text style={{ color: G, fontWeight: '900', fontSize: 18 }}>{money(o.courier_earnings || 0)}</Text><Text style={s.small}>Ganas</Text>{!!o.courier_commission_amount && <Text style={{ color: '#888', fontSize: 11 }}>Domicilio {money(o.delivery_fee || 0)} − comisión Cerquita {money(o.courier_commission_amount)}</Text>}</View>
             </View>
             <Etiqueta o={o} />
-            <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.address}</Text></View>
-            <View style={[s.rowc, { marginTop: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.address}</Text></View>
+            <View style={[s.rowc, { marginTop: 10 }]}><Ico n="map-marker" c={O} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.stores?.name} · {o.stores?.sin_direccion ? 'Sin dirección · ' : ''}{o.stores?.address} <BarrioTag b={o.stores?.barrio} /></Text></View>
+            <View style={[s.rowc, { marginTop: 6 }]}><Ico n="home-outline" c={B} z={20} /><Text numberOfLines={2} style={{ marginLeft: 8, flex: 1 }}>{o.address} <BarrioTag b={o.barrio} /></Text></View>
+            <Propina o={o} />
             <Text style={{ color: '#666', marginTop: 4 }}>{o.payment_method === 'cash' ? `Cobrar al cliente: ${money(o.total)} en efectivo` : 'Pago electrónico: no cobras al cliente'}{pos && o.stores?.lat != null ? ` · ${km(pos, { latitude: o.stores.lat, longitude: o.stores.lng }).toFixed(1)} km al comercio` : ''}</Text>
             <View style={{ flexDirection: 'row', marginTop: 10, marginHorizontal: -4 }}>
               <Btn2 t="Rechazar" c="#FDE2E2" tc="#D32F2F" on={() => setHidden([...hidden, o.id])} />

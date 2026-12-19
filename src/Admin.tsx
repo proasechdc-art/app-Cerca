@@ -27,6 +27,32 @@ export function Admin({ me, email }: any) {
   const [tGra, setTGra] = useState('');
   const [tAfter, setTAfter] = useState(false);
   const [ref, setRef] = useState('');
+  const [dp, setDp] = useState<any>(null); // null=cargando, {activo:boolean}
+  const [dpEnr, setDpEnr] = useState<any>(null); const [dpCode, setDpCode] = useState('');
+  const cargarDp = useCallback(async () => {
+    const { data } = await sb.auth.mfa.listFactors();
+    setDp({ activo: !!data?.totp?.some((x: any) => x.status === 'verified') });
+  }, []);
+  useEffect(() => { cargarDp(); }, [cargarDp]);
+  async function dpActivar() {
+    const { data: fl } = await sb.auth.mfa.listFactors();
+    for (const f of (fl?.all || []) as any[]) if (f.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: f.id });
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Cerquita ' + Date.now() });
+    if (error) return say(/disabled|not enabled/i.test(error.message) ? 'La verificación en dos pasos no está habilitada en Supabase todavía.' : error);
+    setDpEnr({ id: data.id, secret: data.totp.secret }); setDpCode('');
+  }
+  async function dpConfirmar() {
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: dpEnr.id, code: dpCode.trim() });
+    if (error) return say('Código incorrecto. Revisa el que muestra tu app e inténtalo de nuevo.');
+    setDpEnr(null); await cargarDp(); Alert.alert('¡Listo!', 'La verificación en dos pasos quedó activada.');
+  }
+  async function dpQuitar() {
+    const { data } = await sb.auth.mfa.listFactors();
+    for (const f of (data?.totp || []) as any[]) await sb.auth.mfa.unenroll({ factorId: f.id });
+    await cargarDp(); Alert.alert('Desactivada', 'Ya no te pediremos código al entrar.');
+  }
+  const [notas, setNotas] = useState<any[]>([]);
+  useEffect(() => { sb.rpc('admin_ratings').then(({ data }: any) => setNotas((data || []).slice().sort((x: any, y: any) => (y.alerta ? 1 : 0) - (x.alerta ? 1 : 0) || (x.stars ?? 9) - (y.stars ?? 9)))); }, [tab]);
   const [cAct, setCAct] = useState('');
   const [cMail, setCMail] = useState('');
   const [cN1, setCN1] = useState('');
@@ -102,6 +128,16 @@ export function Admin({ me, email }: any) {
   let body: any;
   if (tab === 'resumen') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
+      {notas.length > 0 && (
+        <View style={[s.card, { backgroundColor: '#fff', borderWidth: 1, borderColor: '#E5E9EC', marginBottom: 12 }]}>
+          <Text style={s.b}>Calificaciones de repartidores y comercios</Text>
+          {notas.map((n: any) => (
+            <View key={n.kind + n.id} style={[s.row, { marginTop: 6 }]}>
+              <Text style={{ flex: 1 }}>{n.kind === 'repartidor' ? '🛵' : '🏪'} {n.name}</Text>
+              <Text style={{ fontWeight: '800', color: n.alerta ? '#D32F2F' : N }}>{n.stars ? String(n.stars).replace('.', ',') + ' ★' : 'Nuevo'} ({n.rating_count}){n.alerta ? ' ⚠' : ''}</Text>
+            </View>))}
+          <Text style={{ color: '#888', fontSize: 11, marginTop: 6 }}>⚠ = nota menor a 3,5. Solo es un aviso: tú decides qué hacer.</Text>
+        </View>)}
       <Text style={s.h}>Resumen financiero</Text>
       {!sum && <Text>Cargando…</Text>}
       {!!sum && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -285,6 +321,30 @@ export function Admin({ me, email }: any) {
       <Inp keyboardType="number-pad" value={tGra} onChangeText={setTGra} />
       <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Los cambios aplican de inmediato a los pedidos que están en curso y a los nuevos.</Text>
       <Btn t="Guardar reglas de cancelación" on={() => sure('Cambiar las reglas de cancelación', () => run(sb.rpc('set_cancel_settings', { p_accept: parseInt(tAcc), p_payment: parseInt(tPay), p_courier: parseInt(tCou), p_grace: parseInt(tGra) || 0, p_after: tAfter }), 'Reglas actualizadas'))} />
+      <Text style={[s.h, { marginTop: 24 }]}>Seguridad de mi cuenta</Text>
+      {dpEnr ? (
+        <View style={s.card}>
+          <Text style={s.b}>1. En tu celular abre Google Authenticator y elige "Ingresar clave de configuración".</Text>
+          <Text style={s.b}>2. Escribe esta clave (guárdala en un lugar seguro, sirve si pierdes el celular):</Text>
+          <Text selectable style={{ fontWeight: '900', color: N, fontSize: 16, marginVertical: 8 }}>{dpEnr.secret}</Text>
+          <Text style={s.b}>3. Escribe aquí el código de 6 números que te muestra la app:</Text>
+          <Inp keyboardType="number-pad" maxLength={6} value={dpCode} onChangeText={setDpCode} placeholder="000000" />
+          <Btn t="Confirmar y activar" on={dpConfirmar} />
+          <Btn t="Cancelar" on={() => setDpEnr(null)} c={O} />
+        </View>
+      ) : dp?.activo ? (
+        <View style={s.card}>
+          <Text style={s.b}>Verificación en dos pasos: <Text style={{ color: G, fontWeight: '900' }}>ACTIVADA</Text></Text>
+          <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Al entrar te pedimos el código de 6 números de Google Authenticator.</Text>
+          <Btn t="Desactivar" on={() => sure('Desactivar la verificación en dos pasos', dpQuitar)} c={O} />
+        </View>
+      ) : (
+        <View style={s.card}>
+          <Text style={s.b}>Verificación en dos pasos: <Text style={{ color: O, fontWeight: '900' }}>NO activada</Text></Text>
+          <Text style={{ color: '#666', fontSize: 12, marginBottom: 6 }}>Protege el panel: además de la contraseña pedimos un código de tu celular.</Text>
+          <Btn t="Activar verificación en dos pasos" on={dpActivar} />
+        </View>
+      )}
       <Text style={[s.h, { marginTop: 24 }]}>Mi cuenta</Text>
       <Text style={{ marginBottom: 8 }}>{email} · administrador</Text>
       {!cNuevo ? (<>

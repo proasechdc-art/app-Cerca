@@ -57,6 +57,32 @@ function Auth() {
   );
 }
 
+function Codigo2Pasos({ onOk }: any) {
+  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false);
+  async function verificar() {
+    if (code.trim().length < 6) return say('Escribe los 6 números de tu app Google Authenticator.');
+    setBusy(true);
+    const { data: fl } = await sb.auth.mfa.listFactors();
+    const f = fl?.totp?.find((x: any) => x.status === 'verified');
+    if (!f) { setBusy(false); return onOk(); }
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code: code.trim() });
+    setBusy(false);
+    if (error) return say('Código incorrecto o vencido. Revisa el que muestra tu app e inténtalo de nuevo.');
+    onOk();
+  }
+  return (
+    <SafeAreaView style={[s.center, { backgroundColor: N }]}>
+      <StatusBar style="light" />
+      <Logo light k={1.5} />
+      <Text style={{ color: '#fff', fontSize: 18, fontWeight: '800', marginTop: 24, textAlign: 'center' }}>Verificación en dos pasos</Text>
+      <Text style={{ color: '#D5E6EE', textAlign: 'center', marginVertical: 10 }}>Abre Google Authenticator y escribe el código de 6 números de Cerquita.</Text>
+      <Inp placeholder="000000" keyboardType="number-pad" maxLength={6} value={code} onChangeText={setCode} />
+      <Btn t={busy ? 'Verificando…' : 'Verificar'} on={verificar} />
+      <T onPress={() => sb.auth.signOut()}><Text style={{ color: '#7FD6A3', marginTop: 16, textDecorationLine: 'underline' }}>Cancelar y salir</Text></T>
+    </SafeAreaView>
+  );
+}
+
 function Consent({ onOk }: any) {
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,6 +123,11 @@ function Root() {
     return () => data.subscription.unsubscribe();
   }, []);
   const [perr, setPerr] = useState('');
+  const [dosPasos, setDosPasos] = useState(false);
+  useEffect(() => {
+    if (!session) { setDosPasos(false); return; }
+    sb.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data }: any) => setDosPasos(!!data && data.currentLevel === 'aal1' && data.nextLevel === 'aal2')).catch(() => {});
+  }, [session?.access_token]);
   useEffect(() => {
     if (!session) { setMe(null); return; }
     let alive = true;
@@ -113,6 +144,7 @@ function Root() {
   useEffect(() => { if (session?.user?.id) registrarPush(); }, [session?.user?.id]);
   if (!ready) return <View style={[s.center, { backgroundColor: N }]}><Logo light k={1.5} /></View>;
   if (!session) return <Auth />;
+  if (dosPasos) return <Codigo2Pasos onOk={() => sb.auth.refreshSession()} />;
   if (!me) return (
     <SafeAreaView style={[s.center, { backgroundColor: N }]}>
       <Logo light k={1.5} />

@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linking, Image, Share } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity as T, ScrollView, Alert, Linking, Image, Share, Modal } from 'react-native';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { supabase as sb } from './supabase';
 import { TipoEntrega } from './entregas';
-import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker } from './ui';
+import { s, G, N, O, CATS, MAS, CT, catOf, Foto, tomarFotoLugar, money, say, ago, shortId, itemsTxt, info, getPos, useOrders, Ico, Btn, Btn2, Inp, Vacio, Logo, Bell, TabBar, Perfil, OrderMap, Stars, Track, BarrioPicker, ETIQ_CLI, NotaRepartidor, Sello } from './ui';
 
 export function Cliente({ me, email }: any) {
   const [orders, reload] = useOrders();
   const [tab, setTab] = useState('inicio');
   const [stores, setStores] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({});
+  const [ly, setLy] = useState<any>(null); const [usarPts, setUsarPts] = useState(false); const [verPts, setVerPts] = useState(false);
+  const [sellos, setSellos] = useState<string[]>([]);
   const [favs, setFavs] = useState<string[]>([]);
   const [reviewed, setReviewed] = useState<string[]>([]);
   const [store, setStore] = useState<any>(null);
@@ -18,6 +20,7 @@ export function Cliente({ me, email }: any) {
   const [cart, setCart] = useState<any>({});
   const [addr, setAddr] = useState('');
   const [barrio, setBarrio] = useState('');
+  const [tip, setTip] = useState(0); const [tipOtro, setTipOtro] = useState(false);
   const [pickB, setPickB] = useState(false);
   const [bloq, setBloq] = useState<any>({ barrios: [], zonas: [] });
   const [sending, setSending] = useState(false);
@@ -28,6 +31,7 @@ export function Cliente({ me, email }: any) {
   const [rate, setRate] = useState<any>(null);
   const [rs, setRs] = useState(0);
   const [rc, setRc] = useState(0);
+  const [rTags, setRTags] = useState<string[]>([]); const [rCom, setRCom] = useState('');
   const [claimFor, setClaimFor] = useState<any>(null);
   const [cReason, setCReason] = useState('');
   const [cDesc, setCDesc] = useState('');
@@ -53,6 +57,8 @@ export function Cliente({ me, email }: any) {
       sb.from('reviews').select('order_id').eq('customer_id', me.id),
     ]);
     setStores(a.data || []);
+    sb.rpc('my_loyalty').then(({ data }: any) => setLy(data || null));
+    sb.rpc('seal_flags').then(({ data }: any) => setSellos((data || []).filter((x: any) => x.kind === 'comercio').map((x: any) => x.id)));
     sb.from('finance_settings').select('courier_fee').eq('id', 1).maybeSingle().then(({ data }) => setFee(data?.courier_fee || 0));
     sb.from('delivery_rates').select('amount').eq('key', 'grande').maybeSingle().then(({ data }: any) => setRateGrande(data ? data.amount : null));
     sb.from('municipios').select('id,name,region,fee').eq('active', true).neq('name', 'Quibdó').order('sort').then(({ data }: any) => setMunis(data || []));
@@ -104,7 +110,11 @@ export function Cliente({ me, email }: any) {
   const feeAct = quote?.fee != null ? quote.fee : (dtype === 'grande' ? (rateGrande ?? fee) : dtype === 'intermunicipal' ? (muni?.fee || 0) : fee);
   const cpOk = !!cp && cp.sub === subtotal && lines.length > 0;
   const descuento = cpOk ? Math.min(cp.discount, subtotal) : 0;
-  const total = subtotal + (lines.length ? feeAct : 0) - descuento;
+  const propina = lines.length ? tip : 0;
+  const puntosOk = !!ly?.activo && ly.saldo >= 100 && !cpOk && lines.length > 0;
+  const pasos = puntosOk ? Math.max(0, Math.min(Math.floor(ly.saldo / 100), Math.floor((subtotal * ly.max_pct) / 100 / ly.peso_per_100))) : 0;
+  const descPts = usarPts && pasos > 0 && !cpOk ? pasos * ly.peso_per_100 : 0;
+  const total = subtotal + (lines.length ? feeAct : 0) - descuento - descPts + propina;
   async function aplicarCupon() {
     const c = cpIn.trim().toUpperCase();
     if (!c) return;
@@ -137,13 +147,13 @@ export function Cliente({ me, email }: any) {
       const dest = (noAddr && pin) ? pin : (myPos || c);
       const qv = await refrescarTarifa();
       if (quote?.fee != null && qv?.fee != null && qv.fee !== quote.fee) { Alert.alert('El precio del domicilio cambió', `Ahora el domicilio cuesta ${money(qv.fee)}. Revisa el resumen y vuelve a tocar Hacer pedido si estás de acuerdo.`); return; }
-      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, expected_fee: qv?.fee ?? null, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cpOk ? cp.code : null }).select('id').single();
+      const { data: nuevo, error } = await sb.from('orders').insert({ store_id: store.id, customer_id: me.id, barrio: dtype === 'intermunicipal' ? muni.name : barrio, delivery_type: dtype, dest_municipio: dtype === 'intermunicipal' ? muni.name : null, items: lines, total, address: (noAddr ? 'Sin dirección: ' : '') + addr.trim(), dest_lat: dest.latitude, dest_lng: dest.longitude, expected_fee: qv?.fee ?? null, tip: propina, use_points: descPts > 0, payment_method: pay, dest_photo_path: lugarFoto?.path || null, coupon_code: cpOk ? cp.code : null }).select('id').single();
       if (error) {
         const m = String((error as any).message || '').match(/PRECIO_CAMBIO:(\d+)/);
         if (m) { await refrescarTarifa(); Alert.alert('El precio del domicilio cambió', `Ahora el domicilio cuesta ${money(parseInt(m[1], 10))}. Revisa el resumen y vuelve a tocar Hacer pedido si estás de acuerdo.`); return; }
         say(error); return;
       }
-      setStore(null); setCart({}); setCp(null); setCpIn(''); setCpMsg(''); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
+      setStore(null); setCart({}); setUsarPts(false); setCp(null); setCpIn(''); setCpMsg(''); setDtype('normal'); setMuni(null); setAddr(''); setNoAddr(false); setPin(null); setLugarFoto(null); reload(); setTab('pedidos');
       if (pay === 'electronic' && nuevo) payOrder(nuevo.id); else Alert.alert('Pedido enviado', 'El comercio ya lo recibió.');
     } catch (e) { say(e); } finally { setSending(false); }
   }
@@ -164,27 +174,57 @@ export function Cliente({ me, email }: any) {
   }
   async function sendReview() {
     if (!rs) return Alert.alert('Elige las estrellas', 'Califica el comercio de 1 a 5 estrellas.');
-    const { error } = await sb.from('reviews').insert({ order_id: rate.id, customer_id: me.id, store_id: rate.store_id, courier_id: rate.courier_id, store_rating: rs, courier_rating: rc || null });
+    const { error } = await sb.from('reviews').insert({ order_id: rate.id, customer_id: me.id, store_id: rate.store_id, courier_id: rate.courier_id, store_rating: rs, courier_rating: rc || null, tags: rTags, comment: rCom.trim() || null });
     if (error) return say(error);
-    setRate(null); setRs(0); setRc(0);
+    setRate(null); setRs(0); setRc(0); setRTags([]); setRCom('');
     Alert.alert('¡Gracias!', 'Tu calificación quedó guardada.');
     loadAll();
   }
 
   const mine = orders.filter((o) => o.customer_id === me.id);
   const activos = mine.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length;
-  const lista = stores.filter((st) => (!cat || catOf(st).k === cat) && (!q.trim() || (st.name + ' ' + (st.address || '')).toLowerCase().includes(q.trim().toLowerCase())));
+  const lista = stores.slice().sort((x: any, y: any) => (sellos.includes(y.id) ? 1 : 0) - (sellos.includes(x.id) ? 1 : 0)).filter((st) => (!cat || catOf(st).k === cat) && (!q.trim() || (st.name + ' ' + (st.address || '')).toLowerCase().includes(q.trim().toLowerCase())));
   const favList = stores.filter((st) => favs.includes(st.id));
   const card = (st: any) => (
-    <T key={st.id} style={[s.card, s.rowc]} onPress={() => open(st)}>
+    <T key={st.id} style={[s.card, s.rowc, sellos.includes(st.id) && { borderWidth: 2, borderColor: '#F5A623', backgroundColor: '#FFFBEF' }]} onPress={() => open(st)}>
       <Foto uri={st.image_url} w={44} r={12} bg={catOf(st).c} icon={catOf(st).i} />
       <View style={{ flex: 1, marginLeft: 12 }}>
         <Text style={s.b}>{st.name}</Text>
+        {sellos.includes(st.id) && <Sello />}
         <Text numberOfLines={1} style={{ color: '#666' }}>{st.address}</Text>
         <Text style={{ fontSize: 12, fontWeight: '700', color: st.is_open === false ? '#D32F2F' : G }}>{st.is_open === false ? 'Cerrado' : 'Abierto'}  <Text style={{ color: '#666', fontWeight: '600' }}>{info(stats[st.id])}</Text></Text>
       </View>
       <T onPress={() => toggleFav(st)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}><Ico n={favs.includes(st.id) ? 'heart' : 'heart-outline'} c={favs.includes(st.id) ? '#E8467C' : '#9AA7AF'} z={26} /></T>
     </T>
+  );
+
+  const puntosModal = !!ly && (
+    <Modal visible={verPts} animationType="slide" onRequestClose={() => setVerPts(false)}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 50 }}>
+        <Text style={s.h}>Mis puntos Cerquita</Text>
+        <View style={{ backgroundColor: N, borderRadius: 16, padding: 16, marginVertical: 8 }}>
+          <Text style={{ color: '#D5E6EE', fontSize: 12 }}>Nivel</Text>
+          <Text style={{ color: '#fff', fontSize: 22, fontWeight: '900' }}>{ly.nivel === 'Oro' ? '🥇' : ly.nivel === 'Plata' ? '🥈' : '🥉'} {ly.nivel}</Text>
+          <Text style={{ color: '#fff', fontSize: 30, fontWeight: '900', marginTop: 6 }}>{ly.saldo} puntos</Text>
+          {!!ly.siguiente && <Text style={{ color: '#D5E6EE', fontSize: 12, marginTop: 6 }}>Te faltan {ly.falta} puntos para {ly.siguiente === 'Oro' ? '🥇 Oro' : '🥈 Plata'}</Text>}
+        </View>
+        <View style={{ backgroundColor: '#E8F7EE', borderRadius: 12, padding: 12, marginBottom: 8 }}>
+          <Text style={{ fontWeight: '900', color: N }}>Equivalen a {money(ly.vale)} de descuento</Text>
+          <Text style={{ color: '#445', fontSize: 12 }}>100 puntos = {money(ly.peso_per_100)} en tu próximo pedido (máximo {ly.max_pct}% de los productos).</Text>
+        </View>
+        {!ly.activo && <Text style={{ color: O, fontWeight: '700', marginBottom: 8 }}>{ly.starts_at && new Date(ly.starts_at) > new Date() ? `El programa empieza el ${new Date(ly.starts_at).toLocaleDateString('es-CO')}.` : 'El programa terminó o está en pausa. Tus puntos se guardan.'}</Text>}
+        {!!ly.activo && !!ly.ends_at && <Text style={{ color: '#667', fontSize: 12, marginBottom: 8 }}>El programa está disponible hasta el {new Date(ly.ends_at).toLocaleDateString('es-CO')}.</Text>}
+        <Text style={s.b}>Cómo ganas puntos</Text>
+        <View style={s.row}><Text>Cada $1.000 en productos</Text><Text style={{ fontWeight: '800' }}>+{ly.pts_per_1000} {ly.pts_per_1000 === 1 ? 'punto' : 'puntos'}</Text></View>
+        <View style={s.row}><Text>Calificar tu pedido</Text><Text style={{ fontWeight: '800' }}>+{ly.pts_review} puntos</Text></View>
+        <Text style={{ color: '#667', fontSize: 12, marginTop: 4 }}>Los puntos llegan cuando te entregan el pedido y vencen a los {ly.expire_months} meses. No se combinan con cupones.</Text>
+        <Text style={[s.b, { marginTop: 12 }]}>Últimos movimientos</Text>
+        {(ly.movs || []).length === 0 && <Text style={{ color: '#667' }}>Aún no tienes movimientos.</Text>}
+        {(ly.movs || []).map((m: any, i: number) => (
+          <View key={i} style={s.row}><Text>{m.kind === 'earn' ? 'Pedido entregado' : m.kind === 'review' ? 'Calificación' : m.kind === 'redeem' ? 'Descuento usado' : 'Puntos devueltos'}</Text><Text style={{ fontWeight: '800', color: m.points > 0 ? G : '#D32F2F' }}>{m.points > 0 ? '+' : ''}{m.points}</Text></View>))}
+        <Btn t="Cerrar" on={() => setVerPts(false)} c="#7A8A94" />
+      </ScrollView>
+    </Modal>
   );
 
   let body: any;
@@ -195,6 +235,7 @@ export function Cliente({ me, email }: any) {
         <Foto uri={store.image_url} w={56} r={12} bg={catOf(store).c} icon={catOf(store).i} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={[s.h, { marginBottom: 2 }]}>{store.name}</Text>
+          {sellos.includes(store.id) && <Sello />}
           <Text numberOfLines={1} style={{ color: '#666' }}>{catOf(store).t} • {store.address}</Text>
           <Text style={{ color: G, fontWeight: '700', fontSize: 12 }}>Abierto  <Text style={{ color: '#666', fontWeight: '600' }}>{info(stats[store.id])}</Text></Text>
         </View>
@@ -250,6 +291,25 @@ export function Cliente({ me, email }: any) {
           </View>
         )}
         {descuento > 0 && <View style={s.row}><Text style={{ color: '#B45309' }}>Descuento ({cp.code})</Text><Text style={{ color: '#B45309' }}>-{money(descuento)}</Text></View>}
+        {puntosOk && pasos > 0 && (
+          <T onPress={() => setUsarPts(!usarPts)} style={{ backgroundColor: '#E8F7EE', borderRadius: 12, padding: 10, marginVertical: 6 }}>
+            <View style={s.row}><Text style={{ fontWeight: '800', color: N }}>🎁 Usar mis puntos</Text><Ico n={usarPts ? 'toggle-switch' : 'toggle-switch-off-outline'} c={usarPts ? G : '#9FB3BF'} z={34} /></View>
+            <Text style={{ color: '#445', fontSize: 12 }}>Tienes {ly.saldo} puntos. Usarás {pasos * 100} y ahorras {money(pasos * ly.peso_per_100)}.</Text>
+          </T>)}
+        {descPts > 0 && <View style={s.row}><Text>Descuento por puntos</Text><Text style={{ color: G, fontWeight: '800' }}>− {money(descPts)}</Text></View>}
+        {!!ly?.activo && !cpOk && lines.length > 0 && <Text style={{ color: '#667', fontSize: 12 }}>Ganarás +{Math.floor((subtotal / 1000) * ly.pts_per_1000)} puntos cuando te entreguen este pedido.</Text>}
+        {!!ly?.activo && cpOk && <Text style={{ color: '#667', fontSize: 12 }}>Con un cupón no se pueden usar puntos en el mismo pedido.</Text>}
+        {!!lines.length && (<View style={{ marginTop: 6 }}>
+          <Text style={s.b}>¿Quieres dejar propina al repartidor?</Text>
+          <Text style={{ color: '#667', fontSize: 12 }}>El 100% es para él. Es opcional.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: 6 }}>
+            {[0, 1000, 2000, 3000].map((v) => (
+              <T key={v} onPress={() => { setTip(v); setTipOtro(false); }} style={[s.chip, { backgroundColor: !tipOtro && tip === v ? G : '#E3EAEE', marginBottom: 6 }]}><Text style={{ color: !tipOtro && tip === v ? '#fff' : N, fontWeight: '700' }}>{v ? money(v) : 'Sin propina'}</Text></T>))}
+            <T onPress={() => setTipOtro(true)} style={[s.chip, { backgroundColor: tipOtro ? G : '#E3EAEE', marginBottom: 6 }]}><Text style={{ color: tipOtro ? '#fff' : N, fontWeight: '700' }}>Otro valor</Text></T>
+          </View>
+          {tipOtro && <Inp keyboardType="number-pad" placeholder="Valor en pesos (máx. $20.000)" value={tip ? String(tip) : ''} onChangeText={(t: string) => setTip(Math.min(20000, parseInt(t.replace(/\D/g, '')) || 0))} />}
+          {propina > 0 && <View style={s.row}><Text>Propina</Text><Text>{money(propina)}</Text></View>}
+        </View>)}
         <View style={[s.row, { marginTop: 4 }]}><Text style={{ fontWeight: '900', color: N }}>Total a pagar</Text><Text style={{ fontWeight: '900', color: G, fontSize: 18 }}>{money(total)}</Text></View>
       </View>
       <TipoEntrega dtype={dtype} setDtype={setDtype} muni={muni} setMuni={setMuni} rateGrande={rateGrande} munis={munis} />
@@ -299,6 +359,11 @@ export function Cliente({ me, email }: any) {
   );
   else if (tab === 'inicio') body = (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      {!!ly?.publicado && (
+        <T onPress={() => setVerPts(true)} style={{ backgroundColor: N, borderRadius: 14, padding: 12, marginBottom: 12 }}>
+          <View style={s.row}><Text style={{ color: '#fff', fontWeight: '900' }}>🎁 Mis puntos Cerquita</Text><Text style={{ color: '#7FD6A3', fontWeight: '900' }}>{ly.saldo} pts · {ly.nivel === 'Oro' ? '🥇' : ly.nivel === 'Plata' ? '🥈' : '🥉'} {ly.nivel}</Text></View>
+          <Text style={{ color: '#D5E6EE', fontSize: 12 }}>{ly.activo ? `Equivalen a ${money(ly.vale)} de descuento. Toca para ver cómo ganar más.` : 'El programa está en pausa; tus puntos se guardan.'}</Text>
+        </T>)}
       <View style={s.row}>
         <Logo k={0.8} />
         <View style={s.rowc}>
@@ -370,6 +435,11 @@ export function Cliente({ me, email }: any) {
           <Text style={s.b}>{rate.stores?.name}</Text>
           <Stars v={rs} set={setRs} />
           {!!rate.courier_id && <><Text style={[s.b, { marginTop: 8 }]}>Tu repartidor</Text><Stars v={rc} set={setRc} /></>}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 }}>
+            {ETIQ_CLI.map((t) => (
+              <T key={t} onPress={() => setRTags(rTags.includes(t) ? rTags.filter((x) => x !== t) : [...rTags, t])} style={[s.chip2, { marginBottom: 6 }, rTags.includes(t) && { backgroundColor: G, borderColor: G }]}><Text style={{ color: rTags.includes(t) ? '#fff' : '#0B2A3D', fontWeight: '700', fontSize: 12 }}>{t}</Text></T>))}
+          </View>
+          <Inp placeholder="Comentario (opcional)" value={rCom} onChangeText={setRCom} maxLength={200} />
           <View style={{ flexDirection: 'row', marginTop: 10, marginHorizontal: -4 }}>
             <Btn2 t="Cancelar" c="#EDEDED" tc="#555" on={() => setRate(null)} />
             <Btn2 t="Enviar" on={sendReview} />
@@ -408,6 +478,7 @@ export function Cliente({ me, email }: any) {
           {o.status === 'cancelled' && o.payment_method === 'electronic' && <Text style={{ color: '#666', fontSize: 12 }}>Si ya habías pagado, tu dinero se reembolsa. Cerquita procesa el reembolso.</Text>}
           {['awaiting_payment', 'pending'].includes(o.status) && <T onPress={() => cancelOrder(o)}><Text style={{ color: '#D32F2F', fontWeight: '700', marginTop: 6 }}>Cancelar pedido</Text></T>}
           {['preparing', 'ready', 'on_way'].includes(o.status) && <Text style={{ color: '#888', fontSize: 11, marginTop: 4 }}>Ya no se puede cancelar desde la app porque el comercio ya aceptó tu pedido.</Text>}
+          {!!o.courier_id && ['on_way', 'delivered'].includes(o.status) && <NotaRepartidor id={o.courier_id} />}
           {!['delivered', 'cancelled', 'awaiting_payment'].includes(o.status) && <OrderMap o={o} />}
           {o.status === 'delivered' && !reviewed.includes(o.id) && <Btn t="Calificar mi pedido" on={() => { setRate(o); setRs(0); setRc(0); }} />}
           {o.status === 'delivered' && (() => {
@@ -427,7 +498,7 @@ export function Cliente({ me, email }: any) {
     </ScrollView>
   ) : <Vacio i="heart-outline" t="Favoritos" d="Toca el corazón de un comercio para guardarlo aquí." />;
   else body = <Perfil me={me} email={email} />;
-  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View><TabBar tabs={CT} tab={tab} go={go} /></View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{body}</View>{puntosModal}<TabBar tabs={CT} tab={tab} go={go} /></View>;
 }
 // Código de 4 números que el cliente le da al repartidor para confirmar la entrega
 function CodigoEntrega({ id }: { id: string }) {
